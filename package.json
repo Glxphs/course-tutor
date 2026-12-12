@@ -9,10 +9,14 @@
     "dev:web": "vite",
     "start": "node --env-file-if-exists=.env server/index.js",
     "smoke": "node scripts/smoke.js",
-    "start:open": "node --env-file-if-exists=.env server/index.js --open"
+    "test": "node --test \"scripts/*.test.js\"",
+    "typecheck": "tsc -p web --noEmit",
+    "start:open": "node --env-file-if-exists=.env server/index.js --open",
+    "package:win": "node scripts/package-win.js"
   },
   "dependencies": {
     "express": "^5.1.0",
+    "markdown-it": "^14.3.3",
     "partial-json": "^0.1.7",
     "yazl": "^3.3.1"
   },
@@ -39,7 +43,6 @@
     "highlight.js": "^11.12.0",
     "katex": "^0.16.22",
     "lucide-react": "^1.91.0",
-    "markdown-it": "^14.1.0",
     "pdfjs-dist": "^4.10.38",
     "perfect-freehand": "^1.2.2",
     "quickjs-emscripten-core": "^0.32.0",

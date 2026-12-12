@@ -3,3 +3,6 @@ web/dist/
 data/
 .env
 .tutor/
+build/
+dist-installer/
+.impeccable/
