@@ -20,12 +20,15 @@ import { StudyPanel, TutorialReader, useStudyTools } from './StudyTools';
 import { AnswerCheckDialog, Challenge, GradeReview, type MissingAnswer, TranscriptionDialog } from './GradeReview';
 import { ScanText } from 'lucide-react';
 import { Library, StickyNote } from 'lucide-react';
+import { useShortcuts } from '../lib/shortcuts';
+import { getFocus } from '../lib/tutorFocus';
+import { DraftPage } from './DraftPage';
 
 const tabs = [
-  { id: 'reading', name: 'Tutorial', icon: BookOpen },
-  { id: 'quiz', name: 'Quick quiz', icon: ListChecks },
+  { id: 'reading', name: 'Read', icon: BookOpen },
+  { id: 'quiz', name: 'Check', icon: ListChecks },
   { id: 'exercise', name: 'Exercise', icon: ClipboardPenLine },
-  { id: 'review', name: 'Review', icon: ClipboardCheck },
+  { id: 'review', name: 'Feedback', icon: ClipboardCheck },
 ] as const;
 type LessonTab = typeof tabs[number]['id'];
 
@@ -144,7 +147,11 @@ export function WorkArea({ courseId, itemRef, item: given, before, tutorial, hea
   const [collapsed,setCollapsed]=useState(()=>{
     try { return localStorage.getItem('tutor-collapsed')==='yes'; } catch { return false; }
   });
+  // While answering part by part, the answers need the room: the tutor stays closed until asked for.
+  const writing = inline && tab === 'exercise';
+  const [exerciseTools,setExerciseTools]=useState(false);
   const togglePanel=(hide:boolean)=>{
+    if (writing) { setExerciseTools(!hide); return; }
     setCollapsed(hide);
     try { localStorage.setItem('tutor-collapsed',hide?'yes':'no'); } catch { /* Session only. */ }
   };
@@ -156,7 +163,11 @@ export function WorkArea({ courseId, itemRef, item: given, before, tutorial, hea
   const [readingMode,setReadingMode]=useState('Standard');
   const [autoQuizzes,setAutoQuizzes]=useState(prepareQuizzesByDefault);
   const checks=useSectionChecks(courseId,itemRef.slice(2),readingMode,autoQuizzes,before ? library.data.variants[readingMode]?.markdown || tutorial : undefined);
-  const tutorOpen = !library.panel && (inline || chatting);
+  // Outside a full-sheet exercise the page beside the tutor is a draft page, never marked.
+  const drafting = inline || reading;
+  const [pagePicked,setPagePicked]=useState(false);
+  const tutorOpen = !library.panel && (chatting || (inline && !pagePicked));
+  const pageName = drafting ? 'Draft page' : 'Answer page';
   const pendingGrade = item?.ref === itemRef && !deferred ? item.pendingGrade : undefined;
   const pendingHint = item?.ref === itemRef && !exam && allowHints ? item.pendingHint : undefined;
   const failedHint = item?.ref === itemRef && !exam && allowHints ? item.failedHint : undefined;
@@ -177,9 +188,22 @@ export function WorkArea({ courseId, itemRef, item: given, before, tutorial, hea
     setChatting(target !== 'exercise' && showChat);
     setMobileTools(false);
   };
+  // 1-4 move between the lesson steps; ignored while typing, writing or drawing.
+  useShortcuts(Object.fromEntries(tabs.map((t, i) => [String(i + 1), () => {
+    changeLesson(t.id);
+    document.getElementById(`${t.id}-tab`)?.focus({ preventScroll: true });
+  }])), !!before);
+  // What the student has on screen, sent with each tutor message (lessons only).
+  const viewing = () => {
+    if (!before) return undefined;
+    const piece = tab === 'reading' ? checks.pieces[checks.current] : undefined;
+    return { step: tabs.find(t => t.id === tab)?.name, mode: tab === 'reading' ? readingMode : undefined,
+      part: piece && { number: checks.current + 1, total: checks.pieces.length, title: piece.title, text: piece.body },
+      question: tab === 'reading' ? (checks.opened >= 0 ? getFocus('check') : undefined) : tab === 'quiz' ? getFocus('quiz') : undefined };
+  };
   const showTool = (chat: boolean) => {
     library.setPanel('');
-    setChatting(chat);
+    setChatting(chat); setPagePicked(!chat);
     revealTools();
   };
   const revealExercise = () => {
@@ -383,7 +407,7 @@ export function WorkArea({ courseId, itemRef, item: given, before, tutorial, hea
 
   const single = inline && !showChat;
   const canCollapse=showChat && (tutorOpen || !!library.panel);
-  const hideTools=canCollapse && collapsed;
+  const hideTools=canCollapse && (writing ? !exerciseTools : collapsed);
   const checkBeforeSending=(checkingWriting:boolean)=>{
     if (locked || busy || deferred || !item || !draft) return;
     const statuses: ('empty'|'partial'|'answered')[]=[];
@@ -530,7 +554,7 @@ export function WorkArea({ courseId, itemRef, item: given, before, tutorial, hea
           changeLesson(tabs[next].id);
           e.currentTarget.querySelectorAll('button')[next].focus();
         }}>
-          {tabs.map(t => <button key={t.id} id={`${t.id}-tab`} role='tab' aria-selected={tab === t.id} aria-controls={t.id} tabIndex={tab === t.id ? 0 : -1} onClick={() => changeLesson(t.id)}><t.icon />{t.name}</button>)}
+          {tabs.map((t, i) => <button key={t.id} id={`${t.id}-tab`} role='tab' aria-selected={tab === t.id} aria-controls={t.id} tabIndex={tab === t.id ? 0 : -1} title={`${t.name} (${i + 1})`} onClick={() => changeLesson(t.id)}><span className='step-num' aria-hidden>{i + 1}</span>{t.name}</button>)}
         </div>}
         <StudyMenu key={`${courseId}:${itemRef}`} courseId={courseId} itemRef={itemRef}/>
         {canCollapse && <button className='iconbtn tutor-toggle' type='button' aria-controls='study-tools' aria-expanded={!hideTools}
@@ -555,6 +579,7 @@ export function WorkArea({ courseId, itemRef, item: given, before, tutorial, hea
           ? <details className='exercise-context'><summary>Lesson details</summary>{heading}</details>
           : heading}
         {before && <div hidden={tab !== 'reading'} role='tabpanel' id='reading' aria-labelledby='reading-tab'>
+          <h2 className='sr-only'>Lesson reading</h2>
           {before}
           {tutorial && <TutorialReader checks={checks} tools={library} mode={readingMode} setMode={setReadingMode} finish={()=>changeLesson('quiz')} check={index=><SectionCheck checks={checks} index={index}/>}/>}
         </div>}
@@ -596,9 +621,9 @@ export function WorkArea({ courseId, itemRef, item: given, before, tutorial, hea
         </div>
         <div hidden={!!before && tab !== 'review'} id='review' role={before ? 'tabpanel' : undefined} aria-labelledby={before ? 'review-tab' : undefined}>
         {before && <>
-          <div className='row quiz-review'><strong>Quick quiz</strong><span className='spacer' />
+          <div className='row quiz-review'><strong>Check</strong><span className='spacer' />
             {quiz && <span>{quiz.questions.filter(q => q.feedback?.right).length} correct · {quiz.questions.filter(q => q.feedback).length}/{quiz.questions.length} answered</span>}
-            <button className='linkbtn' onClick={() => changeLesson('quiz')}>{quiz ? 'View quiz' : 'Start quiz'}</button>
+            <button className='linkbtn' onClick={() => changeLesson('quiz')}>{quiz ? 'View check' : 'Start check'}</button>
           </div>
           <div className='row'><h2>Exercise</h2><span className='spacer' /><button className='linkbtn' onClick={() => changeLesson('exercise')}>{grade ? 'Edit my answer' : 'Go to exercise'}</button></div>
           {busy === 'grade' ? <JobStatus events={events} courseId={courseId} label='Marking your answer…' /> : !grade && <p className='muted'>No submission yet.</p>}
@@ -659,7 +684,7 @@ export function WorkArea({ courseId, itemRef, item: given, before, tutorial, hea
       <div className="mobile-tools study-tabs" hidden={single}>
         {showChat && <button onClick={() => showTool(true)}><MessagesSquare />Tutor</button>}
         {before && <><button onClick={() => library.show('Sources')}>Sources</button><button onClick={() => library.show('Notes')}>Notes</button></>}
-        {!inline && <button onClick={() => showTool(false)}><NotebookPen />Answer page</button>}
+        <button onClick={() => showTool(false)}><NotebookPen />{pageName}</button>
       </div>
       </div>
 
@@ -671,15 +696,16 @@ export function WorkArea({ courseId, itemRef, item: given, before, tutorial, hea
           {showChat && <button aria-pressed={tutorOpen} onClick={() => showTool(true)}><MessagesSquare />Tutor</button>}
           {before && <><button aria-pressed={library.panel === 'Sources'} onClick={() => library.show('Sources')}><Library />Sources</button>
           <button aria-pressed={library.panel === 'Notes'} onClick={() => library.show('Notes')}><StickyNote />Notes</button></>}
-          {!inline && <button aria-pressed={!chatting && !library.panel} onClick={() => showTool(false)}><NotebookPen />Answer page</button>}
+          <button aria-pressed={!tutorOpen && !library.panel} onClick={() => showTool(false)}><NotebookPen />{pageName}</button>
         </div>
         {before && <StudyPanel tools={library} />}
         {showChat && item?.ref === itemRef && <div className='tutor-pane' hidden={!tutorOpen}><ChatPanel key={`${courseId}:${itemRef}`} courseId={courseId} itemRef={itemRef} initial={item.chat} pending={item.pendingChat}
-          hints={item.hintsGiven} attachedAt={attachedAt} detach={()=>attach()} inputRef={tutorInput}
+          hints={item.hintsGiven} attachedAt={attachedAt} detach={()=>attach()} inputRef={tutorInput} viewing={viewing}
           onSave={before ? text => library.save(text,'Explanation') : undefined} /></div>}
-      <section className='pane pane-right' aria-label='Answer page' hidden={tutorOpen || !!library.panel}>
-        {draft !== undefined ? <InkCanvas key={itemRef} ref={ink} initial={draft} onChange={saveDraft} disabled={locked} template={item?.ref === itemRef ? template : ''} templateNote={tplState === 'working' ? 'Preparing the answer space for this question (tables, diagrams)… you can start writing.' : tplState === 'failed' ? 'Could not prepare an answer space; the blank page works too.' : undefined} /> : <div className="skeleton" style={{ flex: 1 }} />}
-        {!inline && actions}
+      <section className='pane pane-right' aria-label={pageName} hidden={tutorOpen || !!library.panel}>
+        {drafting && <DraftPage courseId={courseId} itemRef={itemRef} />}
+        <div className='answer-page' hidden={drafting}>{draft !== undefined ? <InkCanvas key={itemRef} ref={ink} initial={draft} onChange={saveDraft} disabled={locked} template={item?.ref === itemRef ? template : ''} templateNote={tplState === 'working' ? 'Preparing the answer space for this question (tables, diagrams)… you can start writing.' : tplState === 'failed' ? 'Could not prepare an answer space; the blank page works too.' : undefined} /> : <div className="skeleton" style={{ flex: 1 }} />}</div>
+        {!drafting && actions}
       </section>
       </div>
     </div>
@@ -696,6 +722,7 @@ function GradeRecovery({failure,disabled,update}:{failure:FailedGrade;disabled:b
     <div className='row'>
       {failure.kind!=='local_limit' && <select aria-label='Provider for this grade only' disabled={disabled} value={provider} onChange={e=>setProvider(e.target.value)}>
         <option value=''>Configured provider</option><option value='claude'>Claude Code</option><option value='codex'>Codex</option><option value='antigravity'>Antigravity</option>
+        <option value='api'>Direct API</option>
       </select>}
       <button type='button' className='btn' disabled={disabled} onClick={()=>update(false,provider || undefined)}><RotateCcw size={15}/>Retry grading</button>
       <button type='button' className='iconbtn' title='Dismiss saved submission' aria-label='Dismiss saved submission' disabled={disabled} onClick={()=>update(true)}><Dismiss size={17}/></button>
@@ -712,6 +739,7 @@ function HintRecovery({failure,disabled,update}:{failure:FailedHint;disabled:boo
     <div className='row'>
       {failure.kind!=='local_limit' && <select aria-label='Provider for this hint only' disabled={disabled} value={provider} onChange={e=>setProvider(e.target.value)}>
         <option value=''>Configured provider</option><option value='claude'>Claude Code</option><option value='codex'>Codex</option><option value='antigravity'>Antigravity</option>
+        <option value='api'>Direct API</option>
       </select>}
       <button type='button' className='btn' disabled={disabled} onClick={()=>update(false,provider || undefined)}><RotateCcw size={15}/>Retry hint</button>
       <button type='button' className='iconbtn' title='Dismiss failed hint' aria-label='Dismiss failed hint' disabled={disabled} onClick={()=>update(true)}><Dismiss size={17}/></button>
@@ -721,10 +749,11 @@ function HintRecovery({failure,disabled,update}:{failure:FailedHint;disabled:boo
 }
 
 type ChatProps = {
+  viewing?: () => object | undefined;
   courseId:string; itemRef:string; initial:PublicItem['chat']; pending?:PendingChat; onSave?:(text:string)=>void;
   hints?:Hint[]; attachedAt?:string; detach?:()=>void; inputRef?:React.RefObject<HTMLTextAreaElement | null>;
 };
-export function ChatPanel({ courseId, itemRef, initial, pending, onSave, hints=[], attachedAt, detach, inputRef }: ChatProps) {
+export function ChatPanel({ courseId, itemRef, initial, pending, onSave, hints=[], attachedAt, detach, inputRef, viewing }: ChatProps) {
   const draftKey = `tutor-draft:${courseId}:${itemRef}`;
   const recoveryKey = `tutor-retry:${courseId}:${itemRef}`;
   type Recovery = { question:string; count:number; message:string; kind?:string; hintAt?:string };
@@ -794,7 +823,7 @@ export function ChatPanel({ courseId, itemRef, initial, pending, onSave, hints=[
     setEvents([]); setRetry(null);
     follow.current = true;
     try {
-      const {jobId} = await api.post(`/api/courses/${courseId}/items/${enc(itemRef)}/chat`, {message:m,hintAt,providerOnce:retrying && provider || undefined});
+      const {jobId} = await api.post(`/api/courses/${courseId}/items/${enc(itemRef)}/chat`, {message:m,hintAt,providerOnce:retrying && provider || undefined,viewing:viewing?.()});
       setReply({jobId,message:m,hintAt});
     } catch (e: any) { failed(e,m,hintAt); }
   };
@@ -832,6 +861,7 @@ export function ChatPanel({ courseId, itemRef, initial, pending, onSave, hints=[
                 <div className='row'>
                   {retry.kind !== 'local_limit' && <select aria-label='Provider for this reply only' value={provider} onChange={e=>setProvider(e.target.value)}>
                     <option value=''>Configured provider</option><option value='claude'>Claude Code</option><option value='codex'>Codex</option><option value='antigravity'>Antigravity</option>
+                    <option value='api'>Direct API</option>
                   </select>}
                   <button type='button' className='btn' onClick={()=>send(retry.question,true)}><RotateCcw size={15}/>Retry reply</button>
                   <button type='button' className='iconbtn' aria-label='Dismiss failed question' title='Dismiss failed question' onClick={()=>{remember(null);setProvider('');setRetry(null);}}><Dismiss size={17}/></button>

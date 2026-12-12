@@ -4,10 +4,10 @@ import { Activity, CheckCircle2, CircleAlert, X } from 'lucide-react';
 import { courseTasks, fileProgress, materialBusy, resumeAnalyses, useMaterials } from '../lib/materialTasks';
 import { ProgressBar } from './Common';
 import { AnalysisStatus } from './AnalysisStatus';
-import { api } from '../lib/api';
+import { api, cancelJob } from '../lib/api';
 
 const labels:Record<string,string> = {lesson:'Lesson',quiz:'Quick quiz',tutorial:'Tutorial',revision:'Revision sheet',buildSet:'Practice set',markSet:'Marking',grade:'Grading',generate:'Question',challenge:'Grade review',transcribe:'Handwriting',hint:'Hint'};
-type Task = {id:string;name:string;type:string;target:string;status:'running'|'done'|'error';message?:string;startedAt:number;finishedAt?:number};
+type Task = {id:string;name:string;type:string;target:string;status:'running'|'done'|'error';message?:string;startedAt:number;finishedAt?:number;cancellable?:boolean;automatic?:boolean};
 function taskAction(task: Task) {
   if (task.target.includes('/session/')) {
     const params = new URLSearchParams(task.target.split('?')[1]);
@@ -18,7 +18,7 @@ function taskAction(task: Task) {
   }
   if (task.target.startsWith('/review')) return 'View review';
   if (!task.target.includes('/learn/')) return 'View practice';
-  if (task.type === 'quiz') return 'Open quiz';
+  if (task.type === 'quiz') return 'Open check';
   if (task.type === 'hint') {
     const part = new URLSearchParams(task.target.split('?')[1]).get('part');
     return part ? `View hint for part ${part}` : 'View hint';
@@ -55,7 +55,9 @@ function useStudyActivity() {
     setDismissed(ids);
     try {sessionStorage.setItem('dismissed-tasks',JSON.stringify(ids));} catch { /* private browser */ }
   };
-  return {tasks:list.filter(t=>!dismissed.includes(t.id)),dismiss};
+  // Preparation the app started by itself shows while it runs (so it can be stopped), but a failure stays
+  // on the lesson that needs it instead of raising an alert for work the student never asked for.
+  return {tasks:list.filter(t=>!dismissed.includes(t.id) && !(t.automatic && t.status==='error')),dismiss};
 }
 
 export function MaterialActivity() {
@@ -101,6 +103,7 @@ export function MaterialActivity() {
       <div className="row"><strong>Background tasks</strong><span className="spacer" /><button className="iconbtn" aria-label="Close tasks" title="Close tasks" onClick={() => setOpen(false)}><X size={18} /></button></div>
       {tasks.map(t=><article key={t.id}>
         <div className="row"><strong>{labels[t.type]} · {t.name}</strong><span className="spacer" />
+          {t.status==='running' && t.cancellable && <button className="btn small" aria-label={`Stop ${labels[t.type]}`} onClick={()=>cancelJob(t.id).then(()=>window.dispatchEvent(new Event('study-job'))).catch(()=>{})}>Stop</button>}
           {t.status!=='running' && <button className="iconbtn" title="Dismiss" aria-label={`Dismiss ${labels[t.type]}`} onClick={()=>dismiss(t.id)}><X size={16}/></button>}</div>
         <p className={t.status==='error'?'err':'muted'}>{t.status==='done' ? 'Complete' : t.message || (t.status==='error'?'Failed':'Working…')} · {Math.max(0,Math.floor(((t.finishedAt || Date.now())-t.startedAt)/1000))}s</p>
         <Link to={t.target} onClick={()=>setOpen(false)}>{taskAction(t)}</Link>
@@ -116,7 +119,7 @@ export function MaterialActivity() {
             <ProgressBar label="Upload progress" value={fileProgress(s.pending)} />
             {upload && <p className="muted small">{upload.path}{upload.total > 0 && ' · Page ' + upload.done + '/' + upload.total}</p>}</>
           : <p role="status">{s.scanning ? s.checking ? 'Checking files ' + s.checked + '/' + s.checking : 'Reading folder…' : s.error?.message || s.notice || s.pending.length + ' queued'}</p>}
-          <Link to={'/c/' + s.id + (s.result === 'analysed' ? '?analysed=1' : '/upload')} onClick={() => setOpen(false)}>{s.result === 'analysed' ? 'View course' : 'View materials'}</Link>
+          <Link to={'/c/' + s.id + (s.result === 'analysed' ? '/learn?analysed=1' : '/upload')} onClick={() => setOpen(false)}>{s.result === 'analysed' ? 'View course' : 'View materials'}</Link>
         </article>;
       })}
     </section>}

@@ -11,7 +11,7 @@ for(const args of [['node_modules/typescript/bin/tsc','-p','web','--noEmit'],['-
   if(r.status)process.exit(1);
 }
 const port=process.env.TEST_PORT || '5229';
-const server=spawn(process.execPath,['server/index.js'],{windowsHide:true,env:{...process.env,PORT:port,SKIP_AI_PREFLIGHT:'1'}});
+const server=spawn(process.execPath,['server/index.js'],{windowsHide:true,env:{...process.env,PORT:port,SKIP_AI_PREFLIGHT:'1',SKIP_STARTUP_RECOVERY:'1'}});
 server.stderr.pipe(process.stderr);
 const browser=await chromium.launch({channel:'msedge',headless:true});
 const {id}=createCourse('Disposable editor fixture');
@@ -265,14 +265,16 @@ try {
     const courseProgress=page.getByRole('region',{name:'Course progress'});
     await courseProgress.getByText('2 of 3 chapters assessed',{exact:false}).waitFor();
     await courseNav.getByText(preview.name,{exact:true}).waitFor();
-    assert.deepEqual(await courseNav.getByRole('link').allTextContents(),['All courses','Learn','Practice','Materials','Today','Review','Progress']);
-    assert.deepEqual(await courseNav.getByRole('link').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),['/',...['','/practice','/upload','/today','/review','/progress'].map(path=>`/c/${id}${path}`)]);
-    assert.equal(await courseNav.locator('[aria-current=page]').textContent(),'Learn');
+    assert.deepEqual(await courseNav.getByRole('link').allTextContents(),['All courses','Today','Learn','Practice','Progress','Materials']);
+    assert.deepEqual(await courseNav.getByRole('link').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),['/',...['','/learn','/practice','/progress','/upload'].map(path=>`/c/${id}${path}`)]);
+    assert.equal(await courseNav.locator('[aria-current=page]').textContent(),'Today');
     assert.ok(await courseNav.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && [...el.querySelectorAll('a')].every(a=>a.scrollWidth<=a.clientWidth+1)));
     assert.equal(await courseProgress.getByRole('progressbar').getAttribute('aria-valuenow'),'15');
+    await courseNav.getByRole('link',{name:'Learn',exact:true}).click();
+    await page.getByRole('heading',{name:'Learn',exact:true}).waitFor();
     assert.deepEqual(await page.locator('.chapter-line .mastery-meter strong').allTextContents(),['46%','0%','0%']);
     const reviewTopics=page.locator('.course-review');
-    await reviewTopics.getByText('Needs review (2)').click();
+    await reviewTopics.getByText('Weak topics (2)').click();
     await reviewTopics.getByText('0% mastery',{exact:true}).waitFor();
     assert.equal(await reviewTopics.getByText('Multiplication').count(),0);
     assert.equal(await reviewTopics.getByRole('link',{name:'Practice Code'}).getAttribute('href'),`/c/${id}/practice?topic=${sid}`);
@@ -443,7 +445,7 @@ try {
     await check.getByText('Code check 2').waitFor();
     await check.locator('.check-toggle').click();
     const autoQuiz=page.getByRole('checkbox',{name:'Prepare all part checks and the lesson quiz automatically'});
-    const quizOverview=page.getByRole('tab',{name:'Quick quiz'});
+    const quizOverview=page.getByRole('tab',{name:'Check',exact:true});
     await quizOverview.click();
     let autoRequest;
     let automaticCalls=0;
@@ -481,7 +483,7 @@ try {
     assert.equal(automaticCalls,2);
     await page.unroute(checksUrl);
     await autoQuiz.uncheck();
-    await page.getByRole('tab',{name:'Tutorial'}).click();
+    await page.getByRole('tab',{name:'Read',exact:true}).click();
     console.log('Reading navigation, panel and section checks passed',width);
     const showChat=async()=>{if(width===375)await page.locator('.mobile-tools').getByRole('button',{name:'Tutor'}).click();};
     await showChat();
@@ -535,7 +537,7 @@ try {
     assert.equal(await page.locator('.chat .msg.user').count(),2);
     await tutorInput.fill('');
     if(width===375)await page.locator('.mobile-back').click();
-    const quizTab=page.getByRole('tab',{name:'Quick quiz'});
+    const quizTab=page.getByRole('tab',{name:'Check',exact:true});
     await quizTab.click();
     const numeric=page.getByLabel('Numeric answer');
     await numeric.fill('1/0');
@@ -629,13 +631,15 @@ try {
     await click('Close study tools');await click('Study tools');await click('Report a question');
     await page.getByLabel('Report details').fill('Missing context');await click('Save report');
     await page.getByText('Saved to course reports.').waitFor();
-    await page.goto(root);await page.getByText('Question reports (1)').click();
+    await page.goto(root);
     const tally=page.locator('.course-mastery .quiz-tally');
     await tally.waitFor();
-    assert.equal(await page.locator('.chapter-name .quiz-tally').first().textContent(),await tally.textContent());
+    const courseTally=await tally.textContent();
+    await page.goto(`${root}/learn`);await page.getByText('Question reports (1)').click();
+    assert.equal(await page.locator('.chapter-name .quiz-tally').first().textContent(),courseTally);
     await page.locator('.topic-toggle').first().click();
     const topicQuiz=page.locator('.topic-quiz').first();
-    assert.equal(await topicQuiz.textContent(),await tally.textContent());
+    assert.equal(await topicQuiz.textContent(),courseTally);
     assert.equal(await topicQuiz.getAttribute('href'),`/c/${id}/learn/${sid}?tab=quiz`);
     assert.ok(await page.locator('.course-detail').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await page.getByText('Missing context').waitFor();await click('Resolve');
@@ -655,7 +659,7 @@ try {
     await page.getByRole('link',{name:'Practise this topic'}).click();
     await page.getByText(/3 matching uploaded questions/).waitFor();
     await page.goBack();
-    await page.getByRole('heading',{name:'Mistake notebook'}).waitFor();
+    await page.locator('.practice-tabs [aria-current=page]').filter({hasText:'Mistakes'}).waitFor();
     await page.goto(new URL(`/progress?course=${id}`,root).href);
     await page.waitForURL(`${root}/progress`);
     await page.getByRole('link',{name:'Practise this topic'}).click();
@@ -899,10 +903,10 @@ try {
       await menu.getByRole('link',{name,exact:true}).click();
       if(tab) await page.getByRole('tab',{name:tab,selected:true,exact:true}).waitFor();
     };
-    await jumpTask('Open quiz','Quick quiz');
+    await jumpTask('Open check','Check');
     await jumpTask('View hint for part 2','Exercise');
     await page.waitForFunction(()=>document.activeElement?.getAttribute('data-part')==='1');
-    await jumpTask('View feedback','Review');
+    await jumpTask('View feedback','Feedback');
     await page.goBack();
     await page.getByRole('tab',{name:'Exercise',selected:true}).waitFor();
     await page.waitForFunction(()=>document.activeElement?.getAttribute('data-part')==='1');

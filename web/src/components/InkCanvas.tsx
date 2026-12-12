@@ -1,7 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { InkDoc, PAGE_W, Pt, Stroke, Template, Tool, drawBackground, drawStroke, drawTemplate, emptyDoc, exportPNGs, hitStroke, loadTemplate, renderStrokes } from '../lib/ink';
 import { Icon } from './Icon';
-import { Type } from 'lucide-react';
+import { ChevronDown, Type } from 'lucide-react';
 import { drawTables, lineHeight, textFont, textLayout } from '../lib/ink';
 
 export type InkHandle = { getDoc: () => InkDoc; exportPNGs: (scale?: number, tileH?: number) => string[] };
@@ -19,6 +19,22 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
   { id: 'rect', label: 'Rectangle (R)', key: 'r' },
   { id: 'ellipse', label: 'Ellipse (O)', key: 'o' },
 ];
+
+const SHAPES: Tool[] = ['line', 'arrow', 'rect', 'ellipse'];
+
+/** A toolbar button that opens a short list of related tools, so the bar keeps only what is used most. */
+function ToolMenu({ label, active, icon, children }: { label: string; active: boolean; icon: React.ReactNode; children: React.ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: PointerEvent) => { if (ref.current?.open && !ref.current.contains(e.target as Node)) ref.current.open = false; };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, []);
+  return <details className='tb-menu' ref={ref} onKeyDown={e => { if (e.key === 'Escape' && ref.current?.open) { ref.current.open = false; ref.current.querySelector('summary')?.focus(); } }}>
+    <summary className={`tb-btn ${active ? 'on' : ''}`} title={label} aria-label={label}>{icon}<ChevronDown size={12} aria-hidden /></summary>
+    <div className='tb-pop' onClick={e => { if ((e.target as HTMLElement).closest('button') && ref.current) ref.current.open = false; }}>{children}</div>
+  </details>;
+}
 
 type Props = { initial?: InkDoc | null; onChange?: (d: InkDoc) => void; disabled?: boolean; template?: string; templateNote?: string; compact?: boolean };
 
@@ -85,7 +101,11 @@ export const InkCanvas = forwardRef<InkHandle, Props>(function InkCanvas({ initi
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setScale(Math.max(0.2, (el.clientWidth - 2) / PAGE_W)));
+    const ro = new ResizeObserver(() => {
+      const style = getComputedStyle(el);
+      const inner = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      setScale(Math.max(0.2, (inner - 2) / PAGE_W));
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -161,6 +181,8 @@ export const InkCanvas = forwardRef<InkHandle, Props>(function InkCanvas({ initi
     const onKey = (e: KeyboardEvent) => {
       if (disabled || !scrollRef.current?.clientWidth) return;
       if (compact && !host.current?.contains(document.activeElement)) return;
+      // Another page has focus (a part-by-part answer box): its keys are its own.
+      if (!compact && document.activeElement?.closest('.ink') && !host.current?.contains(document.activeElement)) return;
       const t = e.target as HTMLElement;
       if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable)) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); return; }
@@ -269,11 +291,16 @@ export const InkCanvas = forwardRef<InkHandle, Props>(function InkCanvas({ initi
     <div className={compact ? 'ink compact-ink' : 'ink'} ref={host} tabIndex={compact ? -1 : undefined}>
       <div className="ink-toolbar" role="toolbar" aria-label="Drawing tools" inert={disabled}>
         <div className="tb-group">
-          {TOOLS.map((t) => (
+          {TOOLS.filter(t => !SHAPES.includes(t.id)).map((t) => (
             <button key={t.id} className={`tb-btn ${tool === t.id ? 'on' : ''}`} title={t.label} aria-label={t.label} aria-pressed={tool === t.id} onClick={() => setTool(t.id)}>
               {t.id === 'text' ? <Type size={18} /> : <Icon name={t.id} />}
             </button>
           ))}
+          <ToolMenu label='Shapes' active={shapeTool} icon={<Icon name={shapeTool ? tool : 'rect'} />}>
+            {TOOLS.filter(t => SHAPES.includes(t.id)).map((t) => (
+              <button key={t.id} className={`tb-btn ${tool === t.id ? 'on' : ''}`} title={t.label} aria-label={t.label} aria-pressed={tool === t.id} onClick={() => setTool(t.id)}><Icon name={t.id} /></button>
+            ))}
+          </ToolMenu>
         </div>
         <div className="tb-group">
           {COLORS.map((c) => (
@@ -300,9 +327,11 @@ export const InkCanvas = forwardRef<InkHandle, Props>(function InkCanvas({ initi
           </div>
         )}
         <div className="tb-group">
-          {(['blank', 'lines', 'grid'] as const).map((b) => (
-            <button key={b} className={`tb-btn ${doc.current.background === b ? 'on' : ''}`} title={`${b} paper`} aria-label={`${b} paper`} onClick={() => setBg(b)}><Icon name={b} /></button>
-          ))}
+          <ToolMenu label='Paper style' active={false} icon={<Icon name={doc.current.background || 'blank'} />}>
+            {(['blank', 'lines', 'grid'] as const).map((b) => (
+              <button key={b} className={`tb-btn ${doc.current.background === b ? 'on' : ''}`} title={`${b} paper`} aria-label={`${b} paper`} onClick={() => setBg(b)}><Icon name={b} /></button>
+            ))}
+          </ToolMenu>
         </div>
       </div>
       {templateNote && <div className="ink-note">{templateNote}</div>}

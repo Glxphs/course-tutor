@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { coursePath, newId, readJson, writeJson } from './store.js';
+import { PROVIDERS, coursePath, newId, readJson, writeJson } from './store.js';
 import { getState, grade, parseRef } from './pipeline/items.js';
 import { buildSession, pendingSets, saveSession, sessionFor, sessionPath, settingsFor } from './pipeline/practice.js';
 import { runningJobs } from './jobs.js';
@@ -56,7 +56,7 @@ export function sessionRoutes(app, { wrap, course, job, markAnswer=grade }) {
   app.post(base, wrap(async (req, res) => {
     const c = course(req);
     const {resume,providerOnce}=req.body;
-    if (providerOnce && !['codex','claude','antigravity'].includes(providerOnce)) throw bad('Unknown provider');
+    if (providerOnce && !PROVIDERS.includes(providerOnce)) throw bad('Unknown provider');
     const options = resume ? null : settingsFor(c, req.body);
     const buildKey=JSON.stringify(resume || options);
     const active=runningJobs(j=>j.courseId===c.id && j.type==='buildSet' && j.buildKey===buildKey)[0];
@@ -110,7 +110,7 @@ export function sessionRoutes(app, { wrap, course, job, markAnswer=grade }) {
     const s = current(req);
     const { id } = req.params;
     const providerOnce=req.body?.providerOnce;
-    if (providerOnce!==undefined && (s.status!=='marking' || !['codex','claude','antigravity'].includes(providerOnce))) throw bad('Invalid marking provider.');
+    if (providerOnce!==undefined && (s.status!=='marking' || !PROVIDERS.includes(providerOnce))) throw bad('Invalid marking provider.');
     const active = ongoing(id, s.id);
     if (active) return res.json({ jobId: active.id });
     if (s.status === 'active') {

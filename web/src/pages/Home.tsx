@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronRight, Plus, Search } from 'lucide-react';
+import { ChevronRight, Plus, RotateCcw, Search } from 'lucide-react';
 import { Mastery } from '../components/Mastery';
 import { api } from '../lib/api';
 
@@ -19,11 +19,40 @@ function CourseCard({ course: c, query }: { course: Summary; query: string }) {
     {ready && <Mastery name={c.name} score={c.mastery}/>}
     <div className='tile-foot'>
       {match ? <Link to={match.next ? `${root}/learn/${match.next}` : root}>{match.title}</Link> : ready ? <>
-        <span>{c.learned}/{c.subtopics} topics learned</span>
+        <span>{c.learned} of {c.subtopics} topics learned</span>
         {resume && <Link title={resume.label} to={resume.path}>Resume</Link>}
       </> : <span className='tile-action'>{c.docs ? 'Manage materials' : 'Add materials'}</span>}
     </div>
   </article>;
+}
+
+type Deleted = { id: string; name: string; docs: number; deletedAt: string; expiresAt: string };
+
+function RecentlyDeleted({ onRestored }: { onRestored: () => void }) {
+  const [list, setList] = useState<Deleted[]>([]);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const load = () => api.get<Deleted[]>('/api/trash/courses').then(setList).catch(() => {});
+  useEffect(() => { void load(); }, []);
+  if (!list.length) return null;
+  const restore = async (c: Deleted) => {
+    setBusy(c.id); setError('');
+    try { await api.post(`/api/trash/courses/${c.id}/restore`); await load(); onRestored(); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(''); }
+  };
+  const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return <details className="material-trash">
+    <summary>Recently deleted ({list.length})</summary>
+    {error && <p className="err small" role="alert">{error}</p>}
+    <ul className="deleted-courses">
+      {list.map(c => <li key={c.id} className="row">
+        <span><strong>{c.name}</strong> <span className="muted small">· deleted {date(c.deletedAt)} · removed for good after {date(c.expiresAt)}</span></span>
+        <span className="spacer" />
+        <button className="btn" disabled={!!busy} onClick={() => restore(c)}><RotateCcw size={16} />{busy === c.id ? 'Restoring…' : 'Restore'}</button>
+      </li>)}
+    </ul>
+  </details>;
 }
 
 export function Home() {
@@ -77,5 +106,6 @@ export function Home() {
     </div>}
     {query && !visible?.length && <p className="muted" role="status">No matches for “{search}”.</p>}
     <div className='course-grid'>{visible?.map(c => <CourseCard key={c.id} course={c} query={query} />)}</div>
+    <RecentlyDeleted onRestored={load} />
   </div>;
 }

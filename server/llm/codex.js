@@ -56,6 +56,9 @@ export async function runCodex(o) {
     const prompt = o.resume ? o.prompt : `${o.system}\n\nUse view_image for course images and handwritten answers.\n\n${o.prompt}`;
     return await new Promise((resolve, reject) => {
       const child = spawn(...command(exe, args), { cwd: o.cwd, windowsHide: true, timeout: o.timeoutMs ?? 600000 });
+      const stop = () => { child.kill(); reject(new LlmError('cancelled', 'You stopped this task.')); };
+      o.signal?.addEventListener('abort', stop, { once: true });
+      child.on('exit', () => o.signal?.removeEventListener('abort', stop));
       let sessionId = o.resume, text = '', error = '', stderr = '', usage;
       const lines = createInterface({ input: child.stdout });
       lines.on('line', line => {
@@ -96,10 +99,13 @@ function streamCodex(exe, o) {
     let finished = false, threadId, itemId, text = '', stderr = '', usage, turnId;
     const steps = new Map();
     const timer = setTimeout(() => finish(new LlmError('timeout', 'Codex timed out.')), o.timeoutMs ?? 600000);
+    const stop = () => finish(new LlmError('cancelled', 'You stopped this task.'));
+    o.signal?.addEventListener('abort', stop, { once: true });
     function finish(error) {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
+      o.signal?.removeEventListener('abort', stop);
       child.stdin.end();
       child.kill();
       if (error) return reject(error);

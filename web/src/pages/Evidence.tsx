@@ -6,6 +6,8 @@ import { Question, QuizQuestion } from '../components/QuickQuiz';
 import { PartGrade } from '../components/PartAnswers';
 import { api, JobEvent, startAndFollow, updateJob } from '../lib/api';
 import { practiceLink } from '../lib/practiceLink';
+import { PracticeTabs } from '../components/PracticeTabs';
+import { ExamReadiness } from './Today';
 
 type Skill = { name: string; topicId: string; status: string; correct: number; total: number; independent: number; retained: number; due: boolean; next: number };
 type Row = {
@@ -90,13 +92,13 @@ function Attempt({ course, row, topic, refresh, focused = false, more = false }:
 
 function Progress({ data, course }: { data: Evidence; course: string }) {
   const topics = data.chapters.flatMap(c => c.subtopics);
-  const untested = topics.filter(t => !data.rows.some(r => r.topicId === t.id));
+  const practised = topics.filter(t => data.rows.some(r => r.topicId === t.id));
   const due = data.skills.filter(s => s.due && topics.some(t => t.id === s.topicId));
   const dueTopics = [...new Set(due.map(s => s.topicId))];
   return <>
-    <p className='muted'>{topics.filter(t => t.completed).length}/{topics.length} lessons completed · {untested.length} untested topics · {due.length} skills due</p>
+    <p className='muted'>{topics.filter(t => t.completed).length} of {topics.length} topics learned · {practised.length} practised{due.length ? ` · ${due.length} ${due.length === 1 ? 'skill' : 'skills'} to revisit` : ''}</p>
     {due.length > 0 && <div className='review-due'>
-      <div className='row'><strong>Due for review</strong><span className='spacer' />
+      <div className='row'><strong>Time to revisit</strong><span className='spacer' />
         <Link className='row' to={practiceLink(course, dueTopics)}>Practise {dueTopics.length === 1 ? 'this topic' : `all ${dueTopics.length} topics`} <ArrowRight size={16} /></Link>
       </div>
       <div className='row small'>{due.slice(0,4).map(s => <Link key={`${s.topicId}:${s.name}`} to={`/c/${course}/learn/${s.topicId}`}>{s.name}</Link>)}{due.length > 4 && `${due.length - 4} more`}</div>
@@ -104,17 +106,17 @@ function Progress({ data, course }: { data: Evidence; course: string }) {
     {data.chapters.map(ch => {
       const marks = data.rows.filter(r => r.chapterId === ch.id);
       return <details className='evidence-line' key={ch.id}>
-        <summary><ChevronRight size={17} /><strong>{ch.title}</strong><span className='spacer' /><span className='muted small'>{marks.length ? `${marks.length} marked parts` : 'Untested'}</span></summary>
+        <summary><ChevronRight size={17} /><strong>{ch.title}</strong><span className='spacer' /><span className='muted small'>{marks.length ? `${marks.length} ${marks.length === 1 ? 'answer' : 'answers'} marked` : 'Not practised yet'}</span></summary>
         <div className='evidence-body'>
-          <div className='row'><Link to={`/c/${course}/practice?chapter=${encodeURIComponent(ch.id)}`}>Practise chapter</Link><Link to={`/c/${course}/review?chapter=${encodeURIComponent(ch.id)}`}>Review mistakes</Link></div>
+          <div className='row'><Link to={`/c/${course}/practice?chapter=${encodeURIComponent(ch.id)}`}>Practise chapter</Link><Link to={`/c/${course}/review?chapter=${encodeURIComponent(ch.id)}`}>Mistakes</Link></div>
           {ch.subtopics.map(t => {
             const skills = data.skills.filter(s => s.topicId === t.id);
             const responses = marks.filter(r => r.topicId === t.id);
             return <details key={t.id} className='evidence-line'>
-              <summary><ChevronRight size={16} /><span>{t.title}</span><span className='spacer' /><span className='small muted'>{responses.length ? `${responses.filter(r => r.awarded === r.max).length}/${responses.length} fully correct` : 'Untested'}</span></summary>
+              <summary><ChevronRight size={16} /><span>{t.title}</span><span className='spacer' /><span className='small muted'>{responses.length ? `${responses.filter(r => r.awarded === r.max).length}/${responses.length} fully correct` : 'Not practised yet'}</span></summary>
               {skills.map(skill => <div key={skill.name} className='skill-line'>
                 <div className='row'><strong>{skill.name}</strong><span className='spacer' />{skill.status}</div>
-                <div className='muted small'>{skill.correct}/{skill.total} correct · {skill.independent} independent · {skill.retained} delayed successes · {skill.due ? 'Due now' : `Review ${date(skill.next)}`}</div>
+                <div className='muted small'>{skill.correct}/{skill.total} correct · {skill.independent} independent · {skill.retained} delayed successes · {skill.due ? 'Revisit now' : `Revisit ${date(skill.next)}`}</div>
               </div>)}
               <div className='row skill-line'><Link to={practiceLink(course, [t.id], ch.id)}>Practise topic</Link>
               <Link to={`/c/${course}/learn/${t.id}`}>Open lesson</Link>
@@ -134,6 +136,7 @@ export function EvidencePage({ review = false }: { review?: boolean }) {
   const [error, setError] = useState<Error | null>(null);
   const filter = params.get('view') || 'open';
   const missed = filter === 'missed';
+  const exam = !review && filter === 'exam';
   const [category, setCategory] = useState('');
   const [version, refresh] = useState(0);
   const chapter = params.get('chapter') || '';
@@ -159,7 +162,12 @@ export function EvidencePage({ review = false }: { review?: boolean }) {
   const shown = rows.filter(r => (filter === 'history' || (r.awarded < r.max && !!r.resolved === (filter === 'resolved'))) && (!category || r.category === category));
   const practiceTopics = [...new Set(shown.map(r => r.topicId).filter(t => topics.has(t)))];
   return <div className='page narrow evidence'>
-    <div className='page-head'><h1>{review ? 'Mistake notebook' : 'Progress'}</h1></div>
+    <div className='page-head'><h1>{review ? 'Practice' : 'Progress'}</h1></div>
+    {review ? <PracticeTabs id={id} view='mistakes' /> : <div className='view-switch' role='group' aria-label='Progress view'>
+      <button aria-pressed={!exam} onClick={() => setParams({})}>Mastery</button>
+      <button aria-pressed={exam} onClick={() => setParams({view:'exam'})}>Exam readiness</button>
+    </div>}
+    {!review && exam ? <ExamReadiness id={id} /> : <>
     <div className='row'>
       {review && data && !topic && <><select aria-label='Chapter' value={chapter} onChange={e => changeScope(e.target.value)}>
         <option value=''>All chapters</option>{data.chapters.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
@@ -171,7 +179,7 @@ export function EvidencePage({ review = false }: { review?: boolean }) {
     {data && !review && <Progress data={data} course={id} />}
     {review && data && <>
       {topic && <div className='row'><strong>{topics.get(topic) || 'Topic no longer available'}</strong><button className='linkbtn' onClick={() => changeScope(chapter)}>Show all topics</button></div>}
-      <div className='view-switch' role='group' aria-label='Review status'>{[['open','Open'],['missed',`Quiz misses (${misses.length})`],['resolved','Resolved'],['history','History']].map(([key,label]) => <button key={key} aria-pressed={filter === key} onClick={() => {
+      <div className='view-switch' role='group' aria-label='Review status'>{[['open','To fix'],['missed',`Quiz misses (${misses.length})`],['resolved','Fixed'],['history','All attempts']].map(([key,label]) => <button key={key} aria-pressed={filter === key} onClick={() => {
         const next = new URLSearchParams(params);
         if (key === 'open') next.delete('view'); else next.set('view',key);
         setCategory(''); setParams(next);
@@ -185,6 +193,7 @@ export function EvidencePage({ review = false }: { review?: boolean }) {
       {!shown.length && <p className='muted'>{filter === 'history' ? 'No attempts yet.' : 'No matching mistakes.'}</p>}
       {shown.map(r => <Attempt key={r.id} course={id} row={r} topic={topics.get(r.topicId)} refresh={() => refresh(n => n + 1)} />)}
       </>}
+    </>}
     </>}
   </div>;
 }

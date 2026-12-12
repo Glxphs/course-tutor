@@ -5,6 +5,9 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHash, randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { COURSE_TRASH } from '../server/store.js';
 
 // Exercise the API only against a new, disposable course.
 test('file identity survives edits and removal requires the exact confirmed set', async t => {
@@ -12,7 +15,7 @@ test('file identity survives edits and removal requires the exact confirmed set'
   await once(socket,'listening');
   const port = socket.address().port;
   await new Promise(resolve => socket.close(resolve));
-  const child = spawn(process.execPath, ['server/index.js'], {env:{...process.env,PORT:String(port),SKIP_AI_PREFLIGHT:'1'},windowsHide:true,stdio:'ignore'});
+  const child = spawn(process.execPath, ['server/index.js'], {env:{...process.env,PORT:String(port),SKIP_AI_PREFLIGHT:'1',SKIP_STARTUP_RECOVERY:'1'},windowsHide:true,stdio:'ignore'});
   t.after(async () => { if (child.exitCode === null) { child.kill(); await once(child,'exit'); } });
   const root = 'http://127.0.0.1:' + port + '/api/courses';
   const request = (url,method='GET',body) => fetch(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -57,5 +60,9 @@ test('file identity survives edits and removal requires the exact confirmed set'
     assert.ok((await request(docs,'POST',file)).ok);
     const conflict=(await (await request(path+'/recovery')).json()).trash[0];
     assert.equal((await request(path+'/restore/'+conflict.id,'POST',{})).status,409);
-  } finally { await request(path,'DELETE'); }
+  } finally {
+    await request(path,'DELETE');
+    // Deleting moves a course to Recently deleted. Remove the test course for good.
+    rmSync(join(COURSE_TRASH,course.id),{recursive:true,force:true});
+  }
 });

@@ -32,7 +32,7 @@ export function earlierSubtopics(courseId, subId, limit = 12) {
 }
 
 /** Source pages as text, with image paths, capped. */
-export function sourceContext(courseId, sources = [], maxPages = 14, maxChars = 45000, ctx, topics = []) {
+export function sourceContext(courseId, sources = [], maxPages = 14, maxChars = 45000, ctx, topics = [], imagePaths) {
   const course = getCourse(courseId);
   const parts = [];
   const documents = new Map();
@@ -45,6 +45,7 @@ export function sourceContext(courseId, sources = [], maxPages = 14, maxChars = 
       parts.push(`--- ${label} part ${n} (text document) ---\n${prior ? `Identical to ${prior}` : text}`);
       if (!prior && complete) textParts.set(text,`${label} part ${n}`);
     } else {
+      imagePaths?.push(pageImageRel(doc.id, n));
       parts.push(`--- ${label} page ${n} (image: ${pageImageRel(doc.id, n)}) ---\n${text || '(no extractable text: read the image)'}`);
     }
     if (!documents.has(doc)) documents.set(doc,[]);

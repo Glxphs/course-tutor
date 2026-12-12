@@ -50,7 +50,8 @@ ${pages.join('\n\n')}`;
     ctx.progress('Reading ' + doc.name + ', ' + (doc.textOnly ? 'parts ' : 'pages ') + a + '-' + b, {
       readingDoc:doc.id, range:{first:a,last:b,parts:!!doc.textOnly},
     });
-    const r = await provider({ system: prompt('map'), prompt: p, schema: mapSchema, cwd: courseDir(courseId), task: 'map', onEvent: jobActivity(ctx).onEvent });
+    const imagePaths = doc.textOnly ? [] : pages.map((_, i) => pageImageRel(doc.id, a + i));
+    const r = await provider({ imagePaths, system: prompt('map'), prompt: p, schema: mapSchema, cwd: courseDir(courseId), task: 'map', onEvent: jobActivity(ctx).onEvent });
     writeJson(checkpoint,{digest,data:r.data});
     ctx.progress(`Analysed ${doc.name} pages ${a}-${b}`);
     results.push(r.data);
@@ -139,6 +140,7 @@ export async function classifyDocs(courseId, ctx, provider = run) {
   if (related.length) sections.push(`# Other labelled files (for matching papers and solutions only)\n\n${related.map(block).join('\n\n')}`);
   sections.push(`# Classify these\n${pending.map(d=>d.id).join(', ')}\n\n${pending.map(block).join('\n\n')}`);
   const r = await provider({
+    imagePaths: [...related, ...pending].filter(d => !d.textOnly).map(d => pageImageRel(d.id, 1)),
     system: prompt('classify'),
     prompt: sections.join('\n\n'),
     schema: classifySchema, cwd: courseDir(courseId), task: 'classify', onEvent: jobActivity(ctx).onEvent,
@@ -229,8 +231,10 @@ export async function analyzeCourse(courseId, ctx, selected = [], provider = run
         return;
       }
       changed.add(doc.id);
-      course.analysis.pending = [...changed];
-      saveCourse(course);
+      // Reload first: the student may rename the course or pick chapters while files are read.
+      const latest = getCourse(courseId);
+      latest.analysis = { ...latest.analysis, pending: [...changed] };
+      saveCourse(latest);
       ctx.progress(`Analysing ${doc.name} (${doc.pageCount} ${doc.textOnly ? 'parts' : 'pages'})…`, {readingDoc:doc.id});
       const data = await mapDoc(courseId, doc, ctx, options => {
         if (failure) throw failure;

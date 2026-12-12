@@ -59,3 +59,14 @@ test('lesson tasks point to their tab and expose no hint text or student work',a
   assert.equal(task(hint).target,'/c/c2/learn/ch2.1?tab=exercise&part=2');
   assert.doesNotMatch(JSON.stringify(task(hint)),/private/);
 });
+
+test('activity rows say whether the app started the work by itself, so its failures can stay quiet',async()=>{
+  const fail=()=>{throw new Error('Engine not found');};
+  const automatic=startJob({courseId:'c9',subId:'ch1.1',type:'quiz',automatic:true},fail);
+  const asked=startJob({courseId:'c9',subId:'ch1.1',type:'quiz',automatic:false},fail);
+  await new Promise(resolve=>setImmediate(resolve));
+  const row=job=>studyActivity().find(t=>t.id===job.id);
+  assert.equal(row(automatic).status,'error');
+  assert.equal(row(automatic).automatic,true);
+  assert.equal(row(asked).automatic,false);
+});

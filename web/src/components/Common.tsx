@@ -53,6 +53,7 @@ const ERROR_HELP: Record<string, string> = {
   timeout: 'The tutor took too long to respond.',
   not_found: 'The requested resource could not be found.',
   schema: 'The tutor returned an unexpected answer format.',
+  cancelled: 'Stopped.',
 };
 
 export function ErrorBox({ error, onRetry }: { error: { message: string; kind?: string } | null; onRetry?: () => void }) {

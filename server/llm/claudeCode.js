@@ -9,7 +9,7 @@ import os from 'node:os';
 export class LlmError extends Error {
   constructor(kind, message, detail) {
     super(message);
-    this.kind = kind; // not_found | not_logged_in | usage_limit | timeout | schema | failed
+    this.kind = kind; // not_found | not_logged_in | usage_limit | timeout | schema | cancelled | failed
     this.detail = detail;
   }
 }
@@ -102,6 +102,9 @@ export function runClaude(o) {
       child.kill();
       reject(new LlmError('timeout', `Claude Code did not answer within ${Math.round(timeoutMs / 1000)} s.`));
     }, timeoutMs);
+    const stop = () => { clearTimeout(timer); child.kill(); reject(new LlmError('cancelled', 'You stopped this task.')); };
+    o.signal?.addEventListener('abort', stop, { once: true });
+    child.on('exit', () => o.signal?.removeEventListener('abort', stop));
 
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
@@ -163,14 +166,4 @@ export function runClaude(o) {
 
     child.stdin.end(o.prompt, 'utf8');
   });
-}
-
-function extractJson(text) {
-  if (!text) return undefined;
-  const m = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-  const candidate = m ? m[1] : text;
-  try { return JSON.parse(candidate); } catch { /* fallthrough */ }
-  const s = candidate.indexOf('{'); const e = candidate.lastIndexOf('}');
-  if (s >= 0 && e > s) { try { return JSON.parse(candidate.slice(s, e + 1)); } catch { /* ignore */ } }
-  return undefined;
 }

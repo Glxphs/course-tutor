@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { lessonSections } from '../lib/lessonSections.js';
+import { partTitle } from '../lib/plainTitle';
 import { ArrowRight, BookOpen, CheckCircle2, ChevronDown, ListChecks, RotateCcw } from 'lucide-react';
 import { api, followJob, updateJob, type JobEvent } from '../lib/api';
 import { ErrorBox, JobStatus } from './Common';
@@ -126,7 +127,7 @@ export function PartNavigator({checks,overview}:{checks:Checks;overview:()=>void
   const {current,pieces,parts,visit,busy,error}=checks;
   const ready=parts.filter(p=>p.quiz).length;
   const complete=parts.filter(p=>p.score && p.score.answered===p.score.total).length;
-  const status=error ? 'Check preparation paused' : busy==='load' ? 'Loading checks…'
+  const status=error ? 'Checks not ready yet' : busy==='load' ? 'Loading checks…'
     : ready<pieces.length ? `${ready}/${pieces.length} checks ready`
     : complete ? `${complete}/${pieces.length} checks complete` : 'All checks ready';
   return <div className='reader-position'>
@@ -138,13 +139,13 @@ export function PartNavigator({checks,overview}:{checks:Checks;overview:()=>void
             {pieces.map((piece,index)=>{
               const part=parts[index];
               const label=part?.quiz ? part.score?.answered ? score(part) : 'Ready' : busy==='ensure' ? 'Preparing' : '';
-              return <option key={index} value={index}>{piece.title===`Part ${index+1}` ? piece.title : `${index+1}. ${piece.title}`}{label && ` · ${label}`}</option>;
+              return <option key={index} value={index}>{piece.title===`Part ${index+1}` ? piece.title : `${index+1}. ${partTitle(piece.title,pieces[index-1]?.title)}`}{label && ` · ${label}`}</option>;
             })}
           </select>
         </>}
       </label>
       <progress aria-label='Reading position' value={current+1} max={pieces.length}/>
-      <button className='linkbtn reader-checks' type='button' onClick={overview} title='Open quiz overview'>
+      <button className='linkbtn reader-checks' type='button' onClick={overview} title='Open the checks overview'>
         {complete===pieces.length ? <CheckCircle2 size={16}/> : <ListChecks size={16}/>}<span aria-live='polite'>{status}</span>
       </button>
     </div>
@@ -162,8 +163,8 @@ export function SectionOverview({checks,visit}:{checks:Checks;visit:(index:numbe
     {error && missing ? <QuizRecovery error={error} saved={parts.filter(p=>p.quiz).length} remaining={parts.filter(p=>!p.quiz).length}
       retry={providerOnce=>request({action:'ensure',scope:'all',key:missing.key,providerOnce})}/> : <ErrorBox error={error} onRetry={!parts.length ? ()=>request() : undefined}/>}
     {parts.map((part,index)=><div key={part.key} className='check-row'>
-      <button className='linkbtn check-title' type='button' onClick={()=>visit(index,false)} title='Review concept'><BookOpen size={16}/><span>{index+1}. {part.title}</span></button>
-      <button className='linkbtn' type='button' disabled={!part.quiz && !!busy} aria-label={`Open check ${index+1}: ${part.title}`} onClick={()=>visit(index,true)}>{score(part)} <ArrowRight size={16}/></button>
+      <button className='linkbtn check-title' type='button' onClick={()=>visit(index,false)} title='Reread this part'><BookOpen size={16}/><span>{index+1}. {partTitle(part.title,parts[index-1]?.title)}</span></button>
+      <button className='linkbtn' type='button' disabled={!part.quiz && !!busy} aria-label={`Open check ${index+1}: ${partTitle(part.title,parts[index-1]?.title)}`} onClick={()=>visit(index,true)}>{score(part)} <ArrowRight size={16}/></button>
     </div>)}
     {missing && !busy && !error && <button type='button' className='btn primary' onClick={()=>request({action:'ensure',scope:'all',key:missing.key})}><ListChecks size={16}/>{parts.some(p=>p.quiz) ? 'Prepare remaining checks' : 'Prepare all checks'}</button>}
   </section>;
@@ -219,11 +220,12 @@ function SectionRound({checks,quiz,index}:{checks:Checks;quiz:Quiz;index:number}
   return <>
     <div className='row wrap check-caption'>
       <strong>{quiz.retryScope && 'Retry · '}{question ? `Question ${current+1} of ${total}` : `${correct(quiz)} of ${total} correct`}</strong>
-      <span className='spacer'/><button className='linkbtn' onClick={review}><BookOpen size={15}/> Review concept</button>
+      <span className='spacer'/><button className='linkbtn' onClick={review}><BookOpen size={15}/> Reread this part</button>
     </div>
     {question ? <QuizQuestion key={current} draftKey={`${base}:${quiz.id}:${current}`} courseId={courseId} busy={!!busy} question={question}
       check={(answer,confidence)=>request({...send,action:'check',index:current,answer,confidence})}
-      complete={complete && current===total-1} next={()=>change(current+1)}/> : <div className='row wrap'>
+      complete={complete && current===total-1} next={()=>change(current+1)}
+      focus={{slot:'check',where:`Quick check for part ${index+1}: ${partTitle(part.title,parts[index-1]?.title)}`,number:current+1,total}}/> : <div className='row wrap'>
       <button className='linkbtn' onClick={()=>change(0)}>Review answers</button>
       <button className='btn' disabled={!!busy} onClick={()=>request({...send,action:'retry',scope:correct(quiz)<total ? 'missed' : 'all'})}><RotateCcw size={15}/>{correct(quiz)<total ? 'Retry missed' : 'Retry section'}</button>
       {quiz.retryScope && correct(quiz)<total && <button className='linkbtn' disabled={!!busy} onClick={()=>request({...send,action:'retry',scope:'all'})}>Retry section</button>}

@@ -173,6 +173,7 @@ function PracticeSession({id,sid}: {id:string;sid:string}) {
           {session.marking && session.marking.complete < session.marking.total && <label>Provider for remaining answers
             <select value={provider} onChange={e=>setProvider(e.target.value)}>
               <option value=''>Configured provider</option><option value='codex'>Codex</option><option value='claude'>Claude Code</option><option value='antigravity'>Antigravity</option>
+              <option value='api'>Direct API</option>
             </select>
           </label>}
           <button className='btn primary' onClick={finish} disabled={locked}><Play size={16}/>Resume marking</button>

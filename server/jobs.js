@@ -1,11 +1,22 @@
 // In-process job registry with Server-Sent Events. Every LLM action runs as a job.
 import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 const jobs = new Map();
+// Every LLM call made while a job runs can see that job (its type and abort signal) without
+// threading ctx through each pipeline function.
+const jobContext = new AsyncLocalStorage();
+export const currentJob = () => jobContext.getStore();
+
+/** Job types the student may stop. Chat has its own interrupted-reply handling. */
+export const CANCELLABLE = new Set(['analyze','lesson','quiz','tutorial','revision','generate','buildSet','markSet','grade','hint','transcribe','template','challenge']);
+export const cancelledError = () => Object.assign(new Error('You stopped this task.'), { kind: 'cancelled' });
+
 const MAX_AGE = 60 * 60 * 1000;
 
 export function startJob(meta, fn) {
-  const job = { id: crypto.randomUUID(), ...meta, status: 'running', events: [], result: null, error: null, createdAt: Date.now(), listeners: new Set() };
+  const controller = new AbortController();
+  const job = { id: crypto.randomUUID(), ...meta, status: 'running', events: [], result: null, error: null, createdAt: Date.now(), listeners: new Set(), controller };
   jobs.set(job.id, job);
   const emit = (ev) => {
     if (ev.type === 'text' && job.type !== 'chat') return;
@@ -15,11 +26,15 @@ export function startJob(meta, fn) {
     else job.events.push(e);
     for (const l of job.listeners) l(e);
   };
-  const ctx = { progress: (msg, extra) => emit({ type: 'progress', msg, ...extra }), emit };
-  Promise.resolve()
-    .then(() => fn(ctx))
-    .then((result) => { job.status = 'done'; job.result = result; emit({ type: 'done', result }); })
+  const ctx = { progress: (msg, extra) => emit({ type: 'progress', msg, ...extra }), emit, signal: controller.signal };
+  jobContext.run({ type: job.type, signal: controller.signal }, () => Promise.resolve().then(() => fn(ctx)))
+    .then((result) => {
+      if (job.status !== 'running') return;
+      job.status = 'done'; job.result = result; emit({ type: 'done', result });
+    })
     .catch((err) => {
+      if (job.status !== 'running') return;
+      if (controller.signal.aborted) err = cancelledError();
       job.status = 'error';
       job.error = { kind: err.kind || 'failed', message: err.message || String(err) };
       console.error(`[job ${meta.type}]`, err.message);
@@ -30,6 +45,15 @@ export function startJob(meta, fn) {
 }
 
 export const getJob = (id) => jobs.get(id);
+
+/** Stop a running job: any LLM call it is making is killed and later calls fail at once. */
+export function cancelJob(id) {
+  const job = jobs.get(id);
+  if (!job) return { ok: false, status: 404, error: 'Task not found.' };
+  if (!CANCELLABLE.has(job.type)) return { ok: false, status: 400, error: 'This task cannot be stopped.' };
+  if (job.status === 'running') job.controller.abort();
+  return { ok: true };
+}
 export const runningJobs = (pred) => [...jobs.values()].filter((j) => j.status === 'running' && pred(j));
 
 const tracked = new Set(['lesson','quiz','tutorial','revision','buildSet','markSet','grade','generate','challenge','transcribe','hint']);
@@ -61,7 +85,8 @@ export function studyActivity() {
     const progress = j.events.findLast(e=>e.type==='progress')?.msg;
     const privateTask = j.type === 'hint' || j.type === 'grade';
     const failure = j.type === 'hint' ? 'Could not prepare hint' : 'Could not mark answer';
-    return {id:j.id,courseId:j.courseId,type:j.type,status:j.status,startedAt:j.createdAt,finishedAt:j.finishedAt,target,
+    // Automatic preparation (quizzes made when a lesson opens) failing is not something the student asked for or must act on.
+    return {id:j.id,courseId:j.courseId,type:j.type,status:j.status,startedAt:j.createdAt,finishedAt:j.finishedAt,target,cancellable:CANCELLABLE.has(j.type),automatic:!!j.automatic,
       message:privateTask ? (j.status==='error' ? failure : undefined) : j.status==='running' ? progress?.slice(0,200) : j.error?.message?.slice(0,200)};
   });
 }

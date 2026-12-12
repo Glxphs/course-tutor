@@ -1,11 +1,16 @@
 import { useSyncExternalStore } from 'react';
-import * as pdfjs from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { api, followJob, JobEvent, updateJob } from './api';
 import { CourseBundle, Doc } from './types';
 import { Scan } from './importFiles';
 
-pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+// The PDF reader is large, so load it the first time a PDF is uploaded rather than with the app.
+let pdfReader: Promise<typeof import('pdfjs-dist')> | undefined;
+function loadPdf() {
+  return pdfReader ??= Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]).then(([pdfjs, worker]) => {
+    pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+    return pdfjs;
+  });
+}
 
 type Pending = { key: string; file: File; hash: string; path: string; kind: Doc['kind']; year: string; paperOf: string; state: 'queued' | 'processing' | 'done' | 'error'; done: number; total: number; error?: string };
 
@@ -56,7 +61,7 @@ async function sha256(buf: ArrayBuffer) {
 /** Turn a PDF or image into per-page {text, png}. */
 async function* pagesOf(file: File, buf: ArrayBuffer): AsyncGenerator<{ n: number; total: number; text: string; image: string }> {
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
-    const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
+    const pdf = await (await loadPdf()).getDocument({ data: new Uint8Array(buf) }).promise;
     try { for (let n = 1; n <= pdf.numPages; n++) {
       const page = await pdf.getPage(n);
       const tc = await page.getTextContent();
@@ -88,7 +93,7 @@ async function* pagesOf(file: File, buf: ArrayBuffer): AsyncGenerator<{ n: numbe
 
 async function countPages(file: File, buf: ArrayBuffer) {
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
-    const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
+    const pdf = await (await loadPdf()).getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
     const n = pdf.numPages; await pdf.destroy(); return n;
   }
   return 1;

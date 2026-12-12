@@ -13,7 +13,7 @@ function add(a:Tokens=empty,b:Tokens=empty) {
   return result;
 }
 const fmt=(n:number)=>n.toLocaleString();
-const providers: Record<string,string> = { claude:'Claude Code', codex:'Codex', antigravity:'Antigravity' };
+const providers: Record<string,string> = { claude:'Claude Code', codex:'Codex', antigravity:'Antigravity', api:'Direct API' };
 const tasks: Record<string,string> = {
   classify:'File identification', map:'Reading files', organise:'Chapter outline', lesson:'Lessons',
   tutorial:'Tutorials', revision:'Revision sheets', quiz:'Quick quizzes', generate:'Practice questions',

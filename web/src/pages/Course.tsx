@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useShortcuts } from '../lib/shortcuts';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { Chapter, CourseBundle } from '../lib/types';
 import { Empty, MathMarkdown, pct } from '../components/Common';
 import { Mastery } from '../components/Mastery';
 import { courseMastery } from '../lib/mastery.js';
-import { ChevronDown, ArrowRight, Target } from 'lucide-react';
+import { ChevronDown, ArrowRight, Search, Target } from 'lucide-react';
+import { QuizCounts, QuizTally, quizTotal, useQuizCounts } from '../components/CourseSnapshot';
 
 type Issue = {ref:string;reason:string;detail:string;prompt:string;created:number};
 function Reports({id}:{id:string}) {
@@ -25,25 +27,6 @@ function Reports({id}:{id:string}) {
   </details>;
 }
 
-type QuizCount = {correct:number;answered:number};
-type QuizCounts = Record<string,QuizCount>;
-
-function quizTotal(topics:{id:string}[], counts:QuizCounts) {
-  const total={correct:0,answered:0};
-  for (const topic of topics) {
-    const count=counts[topic.id];
-    if (!count) continue;
-    total.correct+=count.correct;
-    total.answered+=count.answered;
-  }
-  return total;
-}
-
-function QuizTally({count}:{count:QuizCount}) {
-  if(!count.answered) return null;
-  return <span className='quiz-tally'>Quiz: {count.correct}/{count.answered} correct</span>;
-}
-
 function practicePath(courseId:string, topics:{id:string}[]) {
   const query=new URLSearchParams();
   for (const topic of topics) query.append('topic',topic.id);
@@ -61,7 +44,7 @@ function ReviewTopics({bundle,counts}:{bundle:CourseBundle;counts:QuizCounts}) {
   })) || [];
   if (!review.length) return null;
   return <details className='course-review'>
-    <summary><ChevronDown size={17} aria-hidden/>Needs review ({review.length})</summary>
+    <summary><ChevronDown size={17} aria-hidden/>Weak topics ({review.length})</summary>
     <ul>{review.map(topic=><li key={topic.id}>
       <div><span className='muted small'>{topic.chapter}</span>
         <Link to={`/c/${course.id}/learn/${topic.id}`}>{topic.title}</Link></div>
@@ -80,17 +63,10 @@ export function CoursePage() {
   const [sp] = useSearchParams();
   const nav = useNavigate();
   const [b, setB] = useState<CourseBundle | null>(null);
-  const [counts,setCounts]=useState<QuizCounts>({});
-  const [countError,setCountError]=useState(false);
-  useEffect(()=>{
-    if(!b?.topics || b.course.id!==id) return;
-    let live=true;
-    setCounts({});setCountError(false);
-    api.get<QuizCounts>(`/api/courses/${id}/evidence/quiz-progress`)
-      .then(data=>{if(live) setCounts(data);})
-      .catch(()=>{if(live) setCountError(true);});
-    return ()=>{live=false;};
-  },[id,b?.topics]);
+  const {counts}=useQuizCounts(b);
+  const [query,setQuery]=useState('');
+  const search=useRef<HTMLInputElement>(null);
+  useShortcuts({'/':()=>search.current?.focus()});
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [style, setStyle] = useState<{ md: string; anchor: string } | null>(null);
 
@@ -111,7 +87,7 @@ export function CoursePage() {
       <div className="page">
         <h1>{course.name}</h1>
         <Empty title={course.analysis.status === 'running' ? 'Analysing your materials…' : 'Upload your materials to begin'} icon="upload">
-          <p className="muted">{course.analysis.status === 'error' ? `The last analysis failed: ${course.analysis.error}` : 'Add your course documents and select Analyse course.'}</p>
+          <p className="muted">{course.analysis.status === 'error' ? `The last analysis did not finish: ${course.analysis.error}` : 'Add your course documents and select Analyse course.'}</p>
           <Link className="btn primary" to={`/c/${id}/upload`}>Go to materials</Link>
         </Empty>
       </div>
@@ -137,9 +113,11 @@ export function CoursePage() {
 
   const allSubs = topics.chapters.flatMap((c) => c.subtopics);
   const learned = allSubs.filter((s) => progress.subtopics[s.id]?.learned).length;
-  const attempts = progress.history.length;
-  const {score,assessed,scores} = courseMastery(topics.chapters, progress);
-  const avg = attempts ? progress.history.slice(-30).reduce((a, h) => a + h.pct, 0) / Math.min(30, attempts) * 100 : null;
+  const {scores} = courseMastery(topics.chapters, progress);
+  const needle = query.trim().toLowerCase();
+  const found = needle ? topics.chapters.flatMap(ch => ch.subtopics.filter(s => s.title.toLowerCase().includes(needle)).map(s => ({...s, chapter: ch.title}))) : [];
+  // The filter only helps once some chapters are left out.
+  const filtering = selected.size > 0 && selected.size < topics.chapters.length;
 
   const chapterCard = (ch: Chapter) => {
     const l = learnedIn(ch);
@@ -150,7 +128,7 @@ export function CoursePage() {
         <div className='chapter-line'>
           <div className='chapter-name'>
             <h3>{ch.title}</h3>
-            <div className='muted small'>{l}/{ch.subtopics.length} topics learned · {cp?.attempts || 0} marked{b.bankStats[ch.id] ? ` · ${b.bankStats[ch.id]} past questions` : ''}</div>
+            <div className='muted small'>{l} of {ch.subtopics.length} topics learned · {cp?.attempts ? `${cp.attempts} ${cp.attempts === 1 ? 'answer' : 'answers'} marked` : 'not practised yet'}{b.bankStats[ch.id] ? ` · ${b.bankStats[ch.id]} past questions` : ''}</div>
             <QuizTally count={quizTotal(ch.subtopics,counts)}/>
           </div>
           <Mastery chapter name={ch.title} score={scores.get(ch.id)}/>
@@ -164,7 +142,7 @@ export function CoursePage() {
           <span className="spacer" />
           {isSel && <>
             <Link className='text-action' to={`/c/${id}/practice?chapter=${ch.id}`}>Practice</Link>
-            {!!ch.subtopics.length && <button className='btn' onClick={()=>nav(`/c/${id}/learn/${nextIn(ch).id}`)}>{l === 0 ? 'Start learning' : l === ch.subtopics.length ? 'Review' : 'Continue learning'}<ArrowRight size={16}/></button>}
+            {!!ch.subtopics.length && <button className='btn' onClick={()=>nav(`/c/${id}/learn/${nextIn(ch).id}`)}>{l === 0 ? 'Start learning' : l === ch.subtopics.length ? 'Revisit' : 'Continue learning'}<ArrowRight size={16}/></button>}
           </>}
         </div>
         <div id={`topics-${ch.id}`} hidden={!open[ch.id]}>
@@ -179,7 +157,7 @@ export function CoursePage() {
                     <Link to={`/c/${id}/learn/${s.id}`}>{s.title}</Link>
                     <span className="muted small"> · {pct(sp2?.mastery ?? 0)}{sp2?.mastery == null && ' (unassessed)'}</span>
                     <div className='topic-shortcuts'>
-                    {counts[s.id] && <Link to={`/c/${id}/learn/${s.id}?tab=quiz`} className='topic-quiz' title={`Review ${s.title} quizzes`}>
+                    {counts[s.id] && <Link to={`/c/${id}/learn/${s.id}?tab=quiz`} className='topic-quiz' title={`See ${s.title} check results`}>
                       <QuizTally count={counts[s.id]}/><ArrowRight size={14} aria-hidden/>
                     </Link>}
                     <Link className='topic-practice' aria-label={`Practice ${s.title}`} to={practicePath(course.id,[s])}><Target size={15}/>Practice</Link>
@@ -198,27 +176,13 @@ export function CoursePage() {
     <div className="page course-detail">
       <div className="page-head">
         <div>
-          <h1>{course.name}</h1>
-          <p className="muted">{topics.chapters.length} chapters · {allSubs.length} topics · {course.docs.length} files</p>
+          <h1>Learn</h1>
+          <p className="muted">{topics.chapters.length} chapters · {learned} of {allSubs.length} topics learned</p>
         </div>
       </div>
 
       {sp.get('analysed') && <div className="notice">Analysis complete. Choose the chapters you want to study below.</div>}
 
-      <section className='course-mastery' aria-label='Course progress'>
-        <div>
-          <Mastery name={course.name} score={score}/>
-          {countError ? <div className='muted small'>Quiz results unavailable</div> : <QuizTally count={quizTotal(allSubs,counts)}/>}
-          <div className='muted small'>{assessed} of {topics.chapters.length} chapters assessed · {learned} of {allSubs.length} topics learned</div>
-        </div>
-        {progress.last && <Link className='resume-course' to={progress.last.path}><span>Resume<ArrowRight size={16}/></span>{progress.last.label}</Link>}
-      </section>
-      <details className='mastery-details small'><summary>How mastery is calculated</summary>
-        <p>Course mastery averages all chapters. Each chapter averages all its topics. Unassessed chapters and topics count as 0%.</p>
-        <p>Quiz results count the latest answer to each question, including retries. They are separate from exercise mastery.</p>
-        <p>Needs review includes assessed topics below 70% mastery and topics with missed quiz questions.</p>
-        {!!attempts && <p>{attempts} answers marked · {pct(avg)} average on the last {Math.min(30,attempts)}</p>}
-      </details>
       <Reports id={course.id} />
 
       {firstPick && (
@@ -231,13 +195,18 @@ export function CoursePage() {
       <ReviewTopics bundle={b} counts={counts}/>
       <div className="section-tools">
         <h2>Chapters</h2>
-        <div className="view-switch" role="group" aria-label="Chapter filter">
+        <label className='search-field topic-search'><Search size={17} aria-hidden/>
+          <input ref={search} type='search' aria-label='Find a topic' placeholder='Find a topic  ( / )' value={query} onChange={e => setQuery(e.target.value)} /></label>
+        {filtering && <div className="view-switch" role="group" aria-label="Chapter filter">
           <button aria-pressed={!studying} onClick={() => setStudying(false)}>All ({topics.chapters.length})</button>
-          <button aria-pressed={studying} disabled={!selected.size && !studying} onClick={() => setStudying(true)}>Studying ({selected.size})</button>
-        </div>
+          <button aria-pressed={studying} onClick={() => setStudying(true)}>Studying ({selected.size})</button>
+        </div>}
       </div>
-      {studying && !selected.size && <button className="linkbtn" onClick={() => setStudying(false)}>Show all chapters</button>}
-      <div className="chapters">{topics.chapters.filter(ch => !studying || selected.has(ch.id)).map(chapterCard)}</div>
+      {needle ? <ul className='topic-results' aria-label='Matching topics'>
+        {found.map(s => <li key={s.id}><Link to={`/c/${id}/learn/${s.id}`}>{s.title}</Link><span className='muted small'>{s.chapter}{progress.subtopics[s.id]?.learned ? ' · learned' : ''}</span></li>)}
+        {!found.length && <li className='muted'>No topic matches “{query.trim()}”.</li>}
+      </ul>
+      : <div className="chapters">{topics.chapters.filter(ch => !(filtering && studying) || selected.has(ch.id)).map(chapterCard)}</div>}
 
       <details className="styleguide" onToggle={(e) => { if ((e.target as HTMLDetailsElement).open && !style) api.get(`/api/courses/${id}/style-guide`).then(setStyle); }}>
         <summary>How the tutor writes questions for this course (style guide)</summary>

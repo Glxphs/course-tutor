@@ -58,6 +58,9 @@ export function runAntigravity(o) {
     let res, stepIndex, err = '';
     const cleanup = () => { fs.rmSync(promptFile, { force: true }); fs.rmSync(schemaFile, { force: true }); };
     const timer = setTimeout(() => { child.kill(); cleanup(); reject(new LlmError('timeout', `Antigravity did not answer within ${Math.round(timeoutMs / 1000)} s.`)); }, timeoutMs + 30000);
+    const stop = () => { clearTimeout(timer); child.kill(); cleanup(); reject(new LlmError('cancelled', 'You stopped this task.')); };
+    o.signal?.addEventListener('abort', stop, { once: true });
+    child.on('exit', () => o.signal?.removeEventListener('abort', stop));
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
     createInterface({ input: child.stdout }).on('line', line => {
       let ev;

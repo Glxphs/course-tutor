@@ -6,10 +6,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { exec } from 'node:child_process';
 import {
-  ROOT, getSettings, saveSettings, listCourses, getCourse, saveCourse, createCourse, deleteCourse,
-  coursePath, getTopics, getBank, getProgress, safeId, newId, readJson, writeJson, getStyleGuide,
+  PROVIDERS, ROOT, getSettings, saveSettings, listCourses, getCourse, saveCourse, createCourse,
+  coursePath, getTopics, getBank, getProgress, safeId, newId, readJson, writeJson, getStyleGuide, emptyCourseProgress,
+  trashCourse, listTrashedCourses, restoreCourse,
 } from './store.js';
-import { startJob, getJob, sseHandler, runningJobs, studyActivity } from './jobs.js';
+import { startJob, getJob, cancelJob, sseHandler, runningJobs, studyActivity } from './jobs.js';
 import { preflight, TASKS, listModels, resolveTask, run } from './llm/provider.js';
 import { analyzeCourse } from './pipeline/analyze.js';
 import { quizRoutes, prepareLessonQuizzes } from './pipeline/quiz.js';
@@ -26,13 +27,22 @@ import { ensureLesson, lessonPublic, nextSubtopic, getItem, publicItem, startHin
 const PORT = Number(process.env.PORT || 5178);
 const HOST = '127.0.0.1';
 const app = express();
+const LOCAL_ORIGIN = new RegExp(`^http://(127\\.0\\.0\\.1|localhost|\\[::1\\]):${PORT}$`);
 
-// --- loopback-only + DNS-rebinding guard ---
+// --- loopback-only, DNS-rebinding and cross-site guard ---
 app.use((req, res, next) => {
   const ra = req.socket.remoteAddress || '';
   if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ra)) return res.status(403).end('Local access only');
   const host = (req.headers.host || '').toLowerCase();
   if (!new RegExp(`^(127\\.0\\.0\\.1|localhost|\\[::1\\]):${PORT}$`).test(host)) return res.status(403).end('Bad host');
+  // Another website open in the browser can still send simple requests to this port. The API only answers
+  // the app's own pages. Opening the app itself from a link elsewhere stays allowed.
+  if (req.path.startsWith('/api/')) {
+    const site = req.headers['sec-fetch-site'];
+    if (site && site !== 'same-origin' && site !== 'none') return res.status(403).end('Cross-site request refused');
+    const origin = req.headers.origin;
+    if (origin && !LOCAL_ORIGIN.test(origin)) return res.status(403).end('Cross-site request refused');
+  }
   next();
 });
 app.use(express.json({ limit: '40mb' }));
@@ -75,9 +85,10 @@ app.get('/api/models', wrap(async (req, res) => res.json(await listModels())));
 app.put('/api/settings', wrap(async (req, res) => {
   const previous = getSettings();
   const s = saveSettings(req.body || {});
-  const connectionChanged = ['provider','authMode','claudePath','codexPath','agyPath'].some(k=>s[k]!==previous[k]);
+  const connectionChanged = ['provider','authMode','claudePath','codexPath','agyPath','apiEndpoint','apiModel','apiAnalysisModel','apiEffort'].some(k=>s[k]!==previous[k])
+    || Object.hasOwn(req.body || {}, 'apiKey') || !!req.body?.tasks;
   if (connectionChanged && process.env.SKIP_AI_PREFLIGHT !== '1') void refreshStatus();
-  res.json({ ...s, taskList: TASKS.map((t) => ({ ...t, effective: resolveTask(t.id, s) })) });
+  res.json({ ...s, apiKeyPresent: !!process.env.ANTHROPIC_API_KEY, taskList: TASKS.map((t) => ({ ...t, effective: resolveTask(t.id, s) })) });
 }));
 app.get('/api/ai-usage',wrap(async (_,res)=>res.json(usage.summary())));
 app.put('/api/ai-usage',wrap(async (req,res)=>{
@@ -88,7 +99,8 @@ app.put('/api/ai-usage',wrap(async (req,res)=>{
 // --- courses ---
 function courseSummary(c) {
   const topics = getTopics(c.id);
-  const p = getProgress(c.id);
+  let p;
+  try { p = getProgress(c.id); } catch { p = emptyCourseProgress(); } // one damaged file shouldn't hide every course
   const subs = topics?.chapters.flatMap((ch) => ch.subtopics) || [];
   const learned = subs.filter((s) => p.subtopics[s.id]?.learned).length;
   const { score, scores } = courseMastery(topics?.chapters || [], p);
@@ -116,11 +128,27 @@ app.get('/api/courses/:id', wrap(async (req, res) => {
 }));
 app.patch('/api/courses/:id', wrap(async (req, res) => {
   const c = course(req);
-  if (typeof req.body?.name === 'string') c.name = req.body.name.slice(0, 120);
+  if (typeof req.body?.name === 'string') {
+    const name = req.body.name.trim().slice(0, 120);
+    if (!name) throw bad('Enter a course name.');
+    c.name = name;
+  }
   if (Array.isArray(req.body?.selectedChapters)) c.selectedChapters = req.body.selectedChapters.filter((x) => typeof x === 'string').slice(0, 100);
   res.json(saveCourse(c));
 }));
-app.delete('/api/courses/:id', wrap(async (req, res) => { course(req); deleteCourse(req.params.id); res.json({ ok: true }); }));
+app.delete('/api/courses/:id', wrap(async (req, res) => {
+  const c = course(req);
+  if (runningJobs((j) => j.courseId === c.id).length) {
+    throw Object.assign(new Error('This course has tasks running. Wait for them to finish, or stop them, then delete it.'), { status: 409 });
+  }
+  trashCourse(c.id);
+  res.json({ ok: true });
+}));
+app.get('/api/trash/courses', wrap(async (req, res) => res.json(listTrashedCourses())));
+app.post('/api/trash/courses/:id/restore', wrap(async (req, res) => {
+  if (!safeId(req.params.id)) throw bad('bad course id');
+  res.json(restoreCourse(req.params.id));
+}));
 app.get('/api/courses/:id/style-guide', wrap(async (req, res) => { course(req); res.json({ md: getStyleGuide(req.params.id), anchor: getTopics(req.params.id)?.difficultyAnchor || '' }); }));
 
 // progress "continue where I left off"
@@ -261,7 +289,7 @@ app.post('/api/courses/:id/analyze', wrap(async (req, res) => {
   const selected = req.body?.selected ?? [];
   if (!Array.isArray(selected) || selected.some(id => !safeId(id) || !c.docs.some(d => d.id === id && d.status === 'ready'))) throw bad('Invalid file selection');
   const once = req.body?.providerOnce;
-  if (once !== undefined && !['claude','codex','antigravity'].includes(once)) throw bad('Unknown provider');
+  if (once !== undefined && !PROVIDERS.includes(once)) throw bad('Unknown provider');
   job(res, { type: 'analyze', courseId: c.id }, (ctx) => analyzeCourse(c.id, {...ctx,trackUsage:true}, selected, options=>run({...options,providerOnce:once})));
 }));
 
@@ -277,7 +305,8 @@ app.post(['/api/courses/:id/lessons/:subId', '/api/courses/:id/lessons/:subId/pr
   const { subId } = req.params;
   const [existing] = runningJobs(j => j.type === 'lesson' && j.courseId === c.id && j.subId === subId);
   if (existing) return res.json({ jobId: existing.id });
-  job(res, { type: 'lesson', courseId: c.id, subId }, async (ctx) => {
+  // A prefetch is the app preparing the next lesson by itself; its failure should not raise an alert.
+  job(res, { type: 'lesson', courseId: c.id, subId, automatic: req.path.endsWith('/prefetch') }, async (ctx) => {
     const l = await ensureLesson(c.id, subId, ctx);
     if (req.body?.prepareQuizzes === true && l?.tutorialMd?.trim()) {
       ctx.progress('Reading ready. Preparing part checks and the lesson quiz');
@@ -361,7 +390,7 @@ app.post('/api/courses/:id/items/:ref/submit', wrap(async (req, res) => {
 }));
 app.post('/api/courses/:id/items/:ref/chat', wrap(async (req, res) => {
   const c = course(req); itemOf(c, req.params.ref);
-  res.json({jobId:startChat(c.id, req.params.ref, req.body?.message, undefined, req.body?.providerOnce, req.body?.hintAt)});
+  res.json({jobId:startChat(c.id, req.params.ref, req.body?.message, undefined, req.body?.providerOnce, req.body?.hintAt, req.body?.viewing)});
 }));
 app.post('/api/courses/:id/items/:ref/template', wrap(async (req, res) => {
   const c = course(req); const it = itemOf(c, req.params.ref);
@@ -371,6 +400,14 @@ app.post('/api/courses/:id/items/:ref/template', wrap(async (req, res) => {
 const draftFile = (c, ref) => coursePath(c.id, 'drafts', `${crypto.createHash('sha1').update(ref).digest('hex').slice(0, 16)}.json`);
 app.get('/api/courses/:id/items/:ref/draft', wrap(async (req, res) => { const c = course(req); parseRef(req.params.ref); res.json(readJson(draftFile(c, req.params.ref), null)); }));
 app.put('/api/courses/:id/items/:ref/draft', wrap(async (req, res) => { const c = course(req); parseRef(req.params.ref); writeJson(draftFile(c, req.params.ref), req.body); res.json({ ok: true }); }));
+// The draft page: scratch ink kept apart from the answer and never marked.
+const scratchFile = (c, ref) => coursePath(c.id, 'scratch', `${crypto.createHash('sha1').update(ref).digest('hex').slice(0, 16)}.json`);
+app.get('/api/courses/:id/items/:ref/scratch', wrap(async (req, res) => { const c = course(req); parseRef(req.params.ref); res.json(readJson(scratchFile(c, req.params.ref), null)); }));
+app.put('/api/courses/:id/items/:ref/scratch', wrap(async (req, res) => {
+  const c = course(req); parseRef(req.params.ref);
+  if (!req.body || !Array.isArray(req.body.strokes)) throw bad('Expected an ink page');
+  writeJson(scratchFile(c, req.params.ref), req.body); res.json({ ok: true });
+}));
 
 // --- practice ---
 app.get('/api/courses/:id/papers', wrap(async (req, res) => {
@@ -419,21 +456,59 @@ app.get('/api/study-activity', wrap(async (_,res)=>{
 }));
 app.get('/api/jobs/:jobId', (req, res) => { const j = getJob(req.params.jobId); if (!j) return res.status(404).json({ error: 'not found' }); res.json({ id: j.id, type: j.type, status: j.status, result: j.result, error: j.error, events: j.events, preview: j.preview, startedAt: j.createdAt, finishedAt: j.finishedAt }); });
 app.get('/api/jobs/:jobId/events', sseHandler);
+app.post('/api/jobs/:jobId/cancel', (req, res) => {
+  const r = cancelJob(req.params.jobId);
+  res.status(r.ok ? 200 : r.status).json(r.ok ? { ok: true } : { error: r.error, kind: r.status === 404 ? 'not_found' : 'bad_request' });
+});
 app.use('/api', (req, res) => res.status(404).json({ error: 'not found' }));
+// Errors raised outside `wrap`, such as a malformed or oversized JSON body, still get the API's JSON shape.
+app.use('/api', (err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err.status || err.statusCode || 500;
+  const error = err.type === 'entity.parse.failed' ? 'The request body was not valid JSON.'
+    : err.type === 'entity.too.large' ? 'The request was too large.'
+    : status < 500 ? err.message : 'Server error.';
+  if (status >= 500) console.error('[api]', err);
+  res.status(status).json({ error, kind: status < 500 ? 'bad_request' : 'failed' });
+});
 
 // --- frontend ---
-const dist = path.join(ROOT, 'web', 'dist');
+// WEB_DIST lets a test build be served without replacing the build a running copy is using.
+const dist = process.env.WEB_DIST ? path.resolve(process.env.WEB_DIST) : path.join(ROOT, 'web', 'dist');
 app.use(express.static(dist));
 app.get('/{*splat}', (req, res) => {
   const index = path.join(dist, 'index.html');
   if (fs.existsSync(index)) res.sendFile(index); else res.status(500).send('Frontend not built. Run: npm run build');
 });
 
+// Cleanup from a previous run. Called once this process owns the port, so no other copy of the app is
+// running and nothing it finds can belong to live work.
+function sweepPromptFiles(dir) {
+  // Antigravity calls pass their prompt through a file in <cwd>/.tutor.
+  let names = [];
+  try { names = fs.readdirSync(path.join(dir, '.tutor')); } catch { return; }
+  for (const name of names) if (/^(prompt-[\w-]+\.md|schema-[\w-]+\.json)$/.test(name)) fs.rmSync(path.join(dir, '.tutor', name), { force: true });
+}
+function recoverFromLastRun() {
+  sweepPromptFiles(ROOT);
+  for (const { id } of listCourses()) {
+    sweepPromptFiles(coursePath(id));
+    // Jobs live in memory, so an analysis still marked as running was cut off when the app last closed.
+    // Mark it as stopped so the course pages offer Resume instead of showing "Analysing…" forever.
+    const c = getCourse(id);
+    if (c?.analysis?.status !== 'running') continue;
+    c.analysis = { ...c.analysis, status: 'error', error: 'The app closed before the analysis finished.', at: new Date().toISOString() };
+    writeJson(coursePath(id, 'course.json'), c); // keep updatedAt, so the course list order doesn't change
+  }
+}
+
 const url = `http://${HOST}:${PORT}`;
 const openBrowser = () => exec(process.platform === 'win32' ? `start "" "${url}"` : process.platform === 'darwin' ? `open "${url}"` : `xdg-open "${url}"`);
 const server = app.listen(PORT, HOST, (err) => {
   if (err) return; // handled by server.on('error')
   console.log(`Course Tutor running at ${url}  (local only)`);
+  // Test servers share data/ with other tests running at the same time, so they skip this.
+  if (process.env.SKIP_STARTUP_RECOVERY !== '1') try { recoverFromLastRun(); } catch (e) { console.error('[startup]', e.message); }
   if (process.env.SKIP_AI_PREFLIGHT === '1') status = { ok: false, message: 'Connection check skipped. Check in Settings.' };
   else refreshStatus().then((s) => console.log(`${s.name || 'Engine'}:`, s.ok ? 'connected' : `${s.kind}: ${s.message}`));
   if (process.argv.includes('--open')) openBrowser();

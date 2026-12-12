@@ -8,6 +8,7 @@ import { accepted, droppedFiles, selectedFiles } from '../lib/importFiles';
 import { courseTasks, fileProgress, materialBusy, useMaterials } from '../lib/materialTasks';
 import { CloudUpload, Download, FilePlus2, FolderOpen, RotateCcw, Search, Trash2, X } from 'lucide-react';
 import { Icon } from '../components/Icon';
+import { CourseManage } from '../components/CourseManage';
 
 type Recovery = { cached:string[]; impact:Record<string,string[]>; trash:{id:string; names:string[]; expires:number}[] };
 
@@ -102,6 +103,12 @@ export function UploadPage() {
   };
   const affected = [...new Set(selected.flatMap(key=>recovery.impact[key] || []))];
   const canAnalyse = !locked && !pending.length && ready.length === docs.length;
+  // Only demote the button once every uploaded file is part of the saved analysis.
+  const analysed = !interrupted && bundle?.course.analysis.status === 'done' && !!bundle.topics && ready.every(d => recovery.cached.includes(d.id));
+  const fileName = (name: string) => {
+    const cut = name.lastIndexOf('/');
+    return cut < 0 ? <span className='file-name'>{name}</span> : <><span className='file-name'>{name.slice(cut + 1)}</span><span className='file-folder'>{name.slice(0, cut)}</span></>;
+  };
 
   return (
     <div className="page materials-page">
@@ -110,8 +117,15 @@ export function UploadPage() {
           <h1>Course materials</h1>
         </div>
         <div className="row wrap">
+          {bundle && <CourseManage id={id} name={bundle.course.name} disabled={locked} show='rename'
+            onRenamed={name => { setBundle(b => b && { ...b, course: { ...b.course, name } }); tasks.set({ name }); }} />}
           <a className="btn" href={`/api/courses/${id}/backup`} download><Download size={16}/>Course backup</a>
-          {!!ready.length && !job && <button className="btn primary" disabled={!canAnalyse} onClick={() => {setSelected([]); void tasks.analyse(undefined,undefined,interrupted && providerOnce || undefined);setProviderOnce('');}}><Icon name="spark" />{interrupted ? 'Resume analysis' : 'Analyse course'}</button>}
+          {!!ready.length && !job && (analysed
+            ? <button className="btn" disabled={!canAnalyse} onClick={() => {
+                if (!confirm('Analyse the course again? This rebuilds the chapter list using AI. Unchanged files are reused.')) return;
+                setSelected([]); void tasks.analyse();
+              }}><Icon name="spark" />Re-analyse</button>
+            : <button className="btn primary" disabled={!canAnalyse} onClick={() => {setSelected([]); void tasks.analyse(undefined,undefined,interrupted && providerOnce || undefined);setProviderOnce('');}}><Icon name="spark" />{interrupted ? 'Resume analysis' : 'Analyse course'}</button>)}
         </div>
       </div>
       <ErrorBox error={error || current.error || null} onRetry={!bundle ? () => { setError(null); load().catch(setError); } : undefined} />
@@ -123,6 +137,7 @@ export function UploadPage() {
         <label className="field">Provider for this retry
           <select value={providerOnce} onChange={e=>setProviderOnce(e.target.value)}>
             <option value="">Saved task settings</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="antigravity">Antigravity</option>
+            <option value="api">Direct API</option>
           </select>
         </label>
         <Link to="/settings">Settings</Link>
@@ -153,7 +168,7 @@ export function UploadPage() {
         <input ref={inputRef} type="file" multiple accept={accepted} hidden onChange={choose} />
         <input ref={folderRef} type="file" multiple {...{ webkitdirectory: '' }} hidden onChange={choose} />
       </div>
-      {notice && <p className="muted" role="status">{notice} {current.result === 'analysed' && <Link to={'/c/' + id + '?analysed=1'}>View course</Link>}</p>}
+      {notice && <p className="muted" role="status">{notice} {current.result === 'analysed' && <Link to={'/c/' + id + '/learn?analysed=1'}>View chapters</Link>}</p>}
       {!!skipped.length && <details className="skips"><summary>Skipped {skipped.length} {skipped.length === 1 ? 'item' : 'items'}</summary><ul>{skipped.map((s,i) => <li key={i}>{s}</li>)}</ul></details>}
 
       {pending.length > 0 && (
@@ -185,7 +200,6 @@ export function UploadPage() {
 
       <section className="file-section">
         <div className="section-tools"><h2>Uploaded files ({ready.length})</h2>
-          {!!docs.length && <button className="btn delete-materials" disabled={locked} onClick={removeAll}><Trash2 size={16} />Delete all files</button>}
           {!!docs.length && <label className="search-field"><Search size={17} /><input type="search" aria-label="Find materials" placeholder="Find materials" value={query} onChange={e => setQuery(e.target.value)} /></label>}
         </div>
         {!!selected.length && <div className="recovery-line">
@@ -203,7 +217,7 @@ export function UploadPage() {
             <tbody>
               {visibleDocs.map((d) => (
                 <tr key={d.id}>
-                  <td><label className="material-choice"><input type="checkbox" aria-label={`Select ${d.name}`} disabled={d.status!=='ready'} checked={selected.includes(d.id)} onChange={e=>setSelected(e.target.checked ? [...selected,d.id] : selected.filter(key=>key!==d.id))}/><span>{d.name}{fileStatus(d) && <span className="muted small">{fileStatus(d)}</span>}</span></label>{d.status !== 'ready' && <div className="err small">{busyUploading ? 'Uploading…' : 'Incomplete upload: remove and upload again'}</div>}</td>
+                  <td><label className="material-choice"><input type="checkbox" aria-label={`Select ${d.name}`} disabled={d.status!=='ready'} checked={selected.includes(d.id)} onChange={e=>setSelected(e.target.checked ? [...selected,d.id] : selected.filter(key=>key!==d.id))}/><span>{fileName(d.name)}{fileStatus(d) && <span className="muted small">{fileStatus(d)}</span>}</span></label>{d.status !== 'ready' && <div className="err small">{busyUploading ? 'Uploading…' : 'Incomplete upload: remove and upload again'}</div>}</td>
                   <td>
                     <select aria-label={`Type for ${d.name}`} value={d.autoKind ? 'auto' : d.kind} onChange={(e) => editDoc(d, { kind: e.target.value as Doc['kind'] })}>{Object.entries(KIND_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
                     {d.autoKind && d.kind !== 'auto' && <div className="muted small">Detected: {KIND_LABELS[d.kind]}{d.detectedTitle ? ` · ${d.detectedTitle}` : ''}</div>}
@@ -225,6 +239,15 @@ export function UploadPage() {
           {ready.length > 0 && !anyAuto && !kinds.has('paper') && <p className="warn small">Tip: without past papers, generated questions will follow the exercise sheets' style instead.</p>}
         </div>
       </div>}
+
+      {bundle && <section className='danger-zone' aria-labelledby='danger-title'>
+        <h2 id='danger-title'>Remove</h2>
+        <p className='muted small'>Deleted files are kept in the trash on this page; a deleted course can be restored from the home page for 30 days.</p>
+        <div className='row wrap'>
+          {!!docs.length && <button className="btn danger delete-materials" disabled={locked} onClick={removeAll}><Trash2 size={16} />Delete all files</button>}
+          <CourseManage id={id} name={bundle.course.name} disabled={locked} show='delete' onRenamed={() => {}} />
+        </div>
+      </section>}
     </div>
   );
 }

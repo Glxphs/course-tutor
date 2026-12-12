@@ -1,4 +1,5 @@
-import type { JobEvent } from '../lib/api';
+import { useState } from 'react';
+import { cancelJob, type JobEvent } from '../lib/api';
 import { JobStatus, ProgressBar } from './Common';
 
 export function analysisProgress(events: JobEvent[]) {
@@ -26,12 +27,21 @@ export function analysisProgress(events: JobEvent[]) {
 }
 
 export function AnalysisStatus({job,progress=analysisProgress(job.events)}:{
-  job:{events:JobEvent[]; t0:number};progress?:ReturnType<typeof analysisProgress>;
+  job:{id?:string; events:JobEvent[]; t0:number};progress?:ReturnType<typeof analysisProgress>;
 }) {
   const {total,done,reused,reading,queued,organising}=progress;
+  const [stopping,setStopping]=useState(false);
   const label = organising ? 'Organising chapters and topics' : total ? 'Analysing files' : 'Preparing course materials';
+  const stop = () => {
+    if (!job.id || !confirm('Stop the analysis? Files already read are kept, and you can resume later.')) return;
+    setStopping(true);
+    cancelJob(job.id).catch(() => setStopping(false));
+  };
   return <section aria-label='Course analysis progress' className='analysis-status'>
-    <JobStatus events={job.events} label={label} startedAt={job.t0}/>
+    <div className='row'>
+      <JobStatus events={job.events} label={label} startedAt={job.t0}/>
+      {job.id && <button type='button' className='btn' disabled={stopping} onClick={stop}>{stopping ? 'Stopping…' : 'Stop'}</button>}
+    </div>
     {total>0 && <>
       <div className='analysis-counts small' role='status'>
         <strong>{done} of {total} files saved</strong>

@@ -5,6 +5,7 @@ import { CourseBundle } from '../lib/types';
 import { Empty } from '../components/Common';
 import { Icon } from '../components/Icon';
 import { PracticeBuilder } from './PracticeBuilder';
+import { PracticeTabs, PracticeView } from '../components/PracticeTabs';
 
 type Paper = { docId: string; kind: string; name: string; title: string; year: number | null; durationMinutes: number | null; totalMarks: number; questionCount: number; attempted: number; hasScheme: boolean };
 
@@ -21,7 +22,8 @@ function PracticeView({id, sp}: {id: string; sp: URLSearchParams}) {
   const [chapter, setChapter] = useState(sp.get('chapter') || '');
   const [sub, setSub] = useState('');
   const [mode, setMode] = useState<'variant' | 'new'>('variant');
-  const [view, setView] = useState(chapter && !sp.has('topic') ? 'topic' : 'builder');
+  const asked = sp.get('view');
+  const [view, setView] = useState<PracticeView>(asked === 'topic' || asked === 'papers' ? asked : chapter && !sp.has('topic') ? 'topic' : 'builder');
   const [error, setError] = useState(false);
   const [count, setCount] = useState<number | null>(null);
 
@@ -63,11 +65,7 @@ function PracticeView({id, sp}: {id: string; sp: URLSearchParams}) {
   return (
     <div className="page practice-page">
       <div className="page-head"><h1>Practice</h1></div>
-      <div className="view-switch" role="group" aria-label="Practice mode">
-        <button aria-pressed={view === 'builder'} onClick={() => setView('builder')}>Build a set</button>
-        <button aria-pressed={view === 'topic'} onClick={() => setView('topic')}>By topic</button>
-        <button aria-pressed={view === 'papers'} onClick={() => setView('papers')}>Papers &amp; exercises</button>
-      </div>
+      <PracticeTabs id={id} view={view} select={setView} />
       <section className='card' hidden={view !== 'builder'}><PracticeBuilder bundle={b} papers={exams} visible={view === 'builder'} requested={sp.getAll('topic')} chapter={sp.get('chapter')} /></section>
 
       <section className='card' hidden={view !== 'papers'}>

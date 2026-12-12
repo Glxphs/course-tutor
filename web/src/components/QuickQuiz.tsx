@@ -3,6 +3,7 @@ import { ArrowRight, CheckCircle2, CircleX, RotateCcw, RefreshCw, ExternalLink }
 import { api, followJob, JobEvent, updateJob } from '../lib/api';
 import { ErrorBox, JobStatus, MathMarkdown } from './Common';
 import { quizNumber } from '../lib/quizNumber.js';
+import { setFocus } from '../lib/tutorFocus';
 
 type Feedback = {
   answer: string | number[]; right: boolean; confidence: string; explanation: string;
@@ -66,6 +67,7 @@ export function QuizRecovery({error, retry, remaining, saved, partOnly=false}: {
     <div className='row wrap'>
       {error.kind!=='local_limit' && <select aria-label={`Provider for ${label} only`} value={provider} onChange={e=>setProvider(e.target.value)}>
         <option value=''>Configured provider</option><option value='claude'>Claude Code</option><option value='codex'>Codex</option><option value='antigravity'>Antigravity</option>
+        <option value='api'>Direct API</option>
       </select>}
       <button className='btn' type='button' onClick={()=>retry(provider || undefined)}><RotateCcw size={15}/>{section ? partOnly ? 'Retry this part' : 'Resume checks' : 'Retry lesson quiz'}</button>
     </div>
@@ -143,11 +145,12 @@ export function QuickQuiz({ courseId, subId, onChange, proceed, auto, setAuto }:
     {error && failedGeneration ? <QuizRecovery error={error} retry={providerOnce=>request(failedGeneration,{providerOnce})}/> : <ErrorBox error={error} onRetry={() => request('load')} />}
     {!busy && !quiz && !error && <button className='btn primary' onClick={() => request('ensure')}>Generate quick quiz</button>}
     {quiz && question && <QuizQuestion key={`${quiz.id}:${index}`} draftKey={`${base}:${quiz.id}:${index}`} question={question} courseId={courseId} busy={!!busy}
-      check={(answer, confidence) => request('check', { index, answer, confidence })} next={next} complete={complete} />}
+      check={(answer, confidence) => request('check', { index, answer, confidence })} next={next} complete={complete}
+      focus={{ slot: 'quiz', where: 'Full-lesson quiz', number: index + 1, total }} />}
     {quiz && !question && <>
       <QuizRetry key={quiz.id} quiz={quiz} busy={!!busy} retry={scope=>request('retry',{scope})} />
       {questions.map((q, i) => <details key={i} className='quiz-review'>
-        <summary>Question {i + 1} · {q.feedback?.right ? 'Correct' : 'Review'}{q.feedback?.confidence && ` · ${q.feedback.confidence}`}</summary>
+        <summary>Question {i + 1} · {q.feedback?.right ? 'Correct' : 'Missed'}{q.feedback?.confidence && ` · ${q.feedback.confidence}`}</summary>
         <MathMarkdown text={q.promptMd} courseId={courseId} />
         <MathMarkdown text={q.feedback?.explanation || ''} courseId={courseId} />
         <button className='linkbtn' onClick={() => setIndex(i)}>{q.kind==='number' ? 'Review answer' : 'See answer choices'}</button>
@@ -165,8 +168,9 @@ export function QuickQuiz({ courseId, subId, onChange, proceed, auto, setAuto }:
   </div>;
 }
 
-export function QuizQuestion({ question: q, courseId, busy, check, next, complete, draftKey, nextLabel }: {
+export function QuizQuestion({ question: q, courseId, busy, check, next, complete, draftKey, nextLabel, focus }: {
   nextLabel?: string;
+  focus?: { slot: string; where: string; number: number; total: number };
   draftKey?: string;
   question: Question; courseId: string; busy: boolean; check: (answer: number[] | string, confidence: string) => void;
   next: () => void; complete: boolean;
@@ -185,6 +189,13 @@ export function QuizQuestion({ question: q, courseId, busy, check, next, complet
     } catch { /* The current answer still works without storage. */ }
   },[draftKey,draft,f]);
   const selected = Array.isArray(f?.answer) ? f.answer : chosen;
+  const picked = q.kind === 'number' ? (typeof f?.answer === 'string' ? f.answer : number) : selected.map(i => String.fromCharCode(65 + i)).join(', ');
+  useEffect(() => {
+    if (!focus) return;
+    setFocus(focus.slot, { where: focus.where, number: focus.number, total: focus.total, prompt: q.promptMd, options: q.kind === 'number' ? [] : q.options,
+      selected: picked || undefined, right: f ? f.right : undefined, explanation: f?.explanation });
+    return () => setFocus(focus.slot);
+  }, [focus?.slot, focus?.where, focus?.number, focus?.total, q, picked, f]);
   const multiple = q.kind === 'multiple';
   const numeric = q.kind === 'number';
   return <form onSubmit={e => {

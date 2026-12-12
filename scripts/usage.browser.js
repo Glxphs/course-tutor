@@ -19,7 +19,7 @@ const child=spawn(process.execPath,['--input-type=module','-e',`
   import { usage, usageMeter } from './server/llm/usage.js';
   Object.assign(usage,usageMeter(process.env.TEST_USAGE));
   await import('./server/index.js');
-`],{windowsHide:true,env:{...process.env,TEST_USAGE:temp,PORT:String(port),SKIP_AI_PREFLIGHT:'1'}});
+`],{windowsHide:true,env:{...process.env,TEST_USAGE:temp,PORT:String(port),SKIP_AI_PREFLIGHT:'1',SKIP_STARTUP_RECOVERY:'1'}});
 child.stderr.pipe(process.stderr);
 let browser;
 try {

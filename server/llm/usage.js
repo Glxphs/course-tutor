@@ -6,9 +6,9 @@ const valid = n => Number.isSafeInteger(n) && n >= 0;
 export function tokenCounts(provider,result) {
   const u = result?.usage ?? result?.raw?.usage ?? result?.raw?.usageMetadata;
   if (!u) return;
-  let input = u.input_tokens ?? u.inputTokens ?? u.promptTokenCount;
-  let cached = u.cached_input_tokens ?? u.cachedInputTokens ?? u.cachedContentTokenCount;
-  const output = u.output_tokens ?? u.outputTokens ?? u.candidatesTokenCount;
+  let input = u.prompt_tokens ?? u.input_tokens ?? u.inputTokens ?? u.promptTokenCount;
+  let cached = u.prompt_tokens_details?.cached_tokens ?? u.cached_input_tokens ?? u.cachedInputTokens ?? u.cachedContentTokenCount;
+  const output = u.completion_tokens ?? u.output_tokens ?? u.outputTokens ?? u.candidatesTokenCount;
   if (!valid(input) || !valid(output)) return;
   let written;
   // Claude reports uncached input separately. Codex includes reads in input.

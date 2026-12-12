@@ -329,7 +329,7 @@ table { border-collapse: collapse; width: 100%; }
 .step:hover { text-decoration: none; border-color: var(--accent); }
 .runner-title { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; }
 .runner-tools { display: flex; align-items: center; gap: .8rem; margin: .4rem 0 .8rem; flex-wrap: wrap; }
-.rubric { white-space: pre-wrap; border-left: 3px solid var(--line); padding-left: .7rem; }
+.rubric { white-space: pre-wrap; border: 1px solid var(--line); border-radius: 6px; padding: .6rem .8rem; }
 .qnav { display: flex; gap: .3rem; flex-wrap: wrap; margin: .6rem 0; }
 .qbtn { min-width: 36px; height: 32px; padding: 0 .5rem; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; color: var(--ink); }
 .qbtn.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -405,6 +405,8 @@ table { border-collapse: collapse; width: 100%; }
 .hint-retry .row { flex-wrap: wrap; gap: .45rem; }
 .hint-retry .errorbox > div { min-width: 0; }
 .analysis-status { min-width: 0; margin: .6rem 0 1rem; }
+.analysis-status > .row { align-items: flex-start; }
+.analysis-status > .row > .jobstatus { flex: 1; }
 .analysis-counts { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .85rem; margin: .55rem 0; font-variant-numeric: tabular-nums; }
 .analysis-counts span { color: var(--muted); }
 
@@ -729,7 +731,7 @@ table { border-collapse: collapse; width: 100%; }
 .quiz-result, .quiz-prefetch { margin-top: 1.25rem; }
 .quiz-review { padding-block: .85rem; margin-bottom: 1rem; border-bottom: 1px solid var(--line); }
 .quiz-review summary, .quiz-prefetch { cursor: pointer; }
-.part-feedback, .review-due { background: var(--accent-soft); padding: .8rem 1rem; margin-block: .7rem; border-left: 3px solid var(--accent); }
+.part-feedback, .review-due { background: var(--accent-soft); padding: .8rem 1rem; margin-block: .7rem; border-radius: 8px; }
 .part-feedback .prose > :last-child { margin-bottom: 0; }
 .evidence select { max-width: 100%; min-width: 0; }
 .today :is(select,input) { min-width: 0; max-width: 100%; }
@@ -1106,3 +1108,81 @@ table { border-collapse: collapse; width: 100%; }
   .study .answer-actions { flex-wrap: wrap; }
   .study .answer-actions .muted { display: none; }
 }
+.deleted-courses { list-style: none; padding: 0; margin: .6rem 0 0; }
+.deleted-courses li { padding: .5rem 0; border-top: 1px solid var(--line); }
+.course-rename input { min-width: 14rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Course navigation: study pages first, course setup set apart below them. */
+.course-nav .nav-setup { margin-top: 1.4rem; position: relative; }
+.course-nav .nav-setup::before { content: ''; position: absolute; left: 1.15rem; right: 1.15rem; top: -.75rem; border-top: 1px solid var(--line); }
+.view-switch a { display: inline-flex; align-items: center; font: 700 1rem var(--font); color: var(--muted); border-bottom: 3px solid transparent; padding: .7rem 0; }
+.view-switch a:hover { text-decoration: none; color: var(--ink); }
+.view-switch a[aria-current=page] { color: var(--accent); border-color: currentColor; }
+.practice-tabs { flex-wrap: wrap; gap: .25rem 1.3rem; margin-bottom: 1.25rem; }
+.evidence .practice-tabs { margin-top: 0; }
+.theme-switch { border-left: 0; padding: .55rem; border-radius: 6px; }
+.status-chip.ok { gap: 0; padding: .55rem .3rem; }
+
+/* Course home: the next step leads, mastery sits beside it as context. */
+.course-home { grid-template-columns: minmax(0,1fr) minmax(14rem,32%); }
+.course-home .resume-course { display: block; border: 0; padding: 0; font-size: 1.3rem; line-height: 1.3; }
+.course-home .resume-course span { font-size: .92rem; margin-bottom: .35rem; }
+.course-home .resume-course:hover { text-decoration: none; color: var(--accent); }
+.course-momentum { margin: .8rem 0 0; color: var(--muted); }
+.course-momentum strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.course-home .mastery-meter { font-size: .95rem; }
+.course-home .mastery-meter strong { font-size: 1.25rem; }
+.today .plan-head h2 { margin: 0; font-size: 1.3rem; }
+.today .plan-budget h3, .today .plan-next h3 { margin: 0; font-size: 1.1rem; }
+.today .plan-next h3 { margin: 1.5rem 0 .5rem; }
+.topic-search { width: min(100%, 260px); }
+.topic-results { list-style: none; padding: 0; margin: 0 0 2rem; }
+.topic-results li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem 1rem; padding: .8rem 0; border-top: 1px solid var(--line); }
+.topic-results a { font-weight: 700; }
+@media (max-width: 860px) {
+  .course-nav { grid-template-columns: repeat(5,minmax(0,1fr)); }
+  .course-nav .nav-setup { margin-top: 0; }
+  .course-nav .nav-setup::before { display: none; }
+}
+@media (max-width: 640px) {
+  .course-home { grid-template-columns: minmax(0,1fr); }
+  .course-home .resume-course { border-top: 0; padding-top: 0; }
+  .course-home > div + div { border-top: 1px solid var(--line); padding-top: .8rem; }
+}
+@media (max-width: 360px) {
+  .course-nav { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+
+/* Canvas toolbar menus: shapes and paper styles fold into one button each. */
+.tb-menu { position: relative; }
+.tb-menu > summary { list-style: none; width: auto; gap: 1px; padding: 0 .3rem; }
+.tb-menu > summary::-webkit-details-marker { display: none; }
+.tb-pop { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; display: flex; gap: 2px; padding: .3rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgb(0 0 0 / .18); }
+/* The answer page reads as a sheet of paper resting on the desk, not a hole in the interface. */
+.pane-right .ink-scroll { background: var(--surface-2); padding: 1rem; }
+.pane-right .ink-page { box-shadow: 0 1px 3px rgb(0 0 0 / .18), 0 8px 24px rgb(0 0 0 / .12); border-radius: 2px; }
+:root[data-theme='dark'] .pane-right .ink-page { box-shadow: 0 1px 3px rgb(0 0 0 / .5), 0 10px 28px rgb(0 0 0 / .45); }
+
+/* Materials: destructive actions live together at the bottom, away from everyday controls. */
+.btn.danger { color: var(--err); }
+.danger-zone { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
+.danger-zone h2 { font-size: 1.1rem; margin: 0 0 .3rem; }
+.danger-zone p { margin: 0 0 1rem; }
+.files .file-name { display: block; overflow-wrap: anywhere; }
+.files .file-folder { display: block; font-weight: 400; font-size: .82rem; color: var(--muted); overflow-wrap: anywhere; }
+
+/* Readable placeholders everywhere (the browser default grey fails contrast on dark surfaces). */
+::placeholder { color: var(--muted); opacity: 1; }
+/* Paragraphs avoid a single stranded word on their last line. */
+.prose p, .prose li, .muted, .notice { text-wrap: pretty; }
+/* Lesson steps: a numbered sequence rather than unrelated tabs. */
+.study-tabs .step-num { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: .78rem; border: 1.5px solid currentColor; line-height: 1; }
+.study-tabs button[aria-selected=true] .step-num { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.topic-switch { display: inline-flex; align-items: center; gap: .6rem; margin: .6rem 0 .2rem; color: var(--muted); font-size: .9rem; flex-wrap: wrap; }
+.topic-switch select { max-width: min(100%, 26rem); font-size: .9rem; }
+
+/* Draft page beside the tutor; the answer page stays mounted but out of sight. */
+.answer-page { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.answer-page[hidden] { display: none; }
+.draft-note { margin: 0; padding: .5rem 1rem 0; }

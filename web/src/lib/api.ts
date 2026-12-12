@@ -1,6 +1,7 @@
 export class ApiError extends Error {
   kind: string;
-  constructor(message: string, kind = 'failed') { super(message); this.kind = kind; }
+  status?: number;
+  constructor(message: string, kind = 'failed', status?: number) { super(message); this.kind = kind; this.status = status; }
 }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -10,8 +11,12 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const text = await r.text();
-  const data = text ? JSON.parse(text) : null;
-  if (!r.ok) throw new ApiError(data?.error || `HTTP ${r.status}`, data?.kind || (r.status === 404 ? 'not_found' : 'failed'));
+  let data: any = null;
+  try { data = text ? JSON.parse(text) : null; } catch {
+    // Not JSON: a plain-text refusal, a proxy error page or a cut-off response.
+    if (r.ok) throw new ApiError('The server sent a response the app could not read.', 'failed', r.status);
+  }
+  if (!r.ok) throw new ApiError(data?.error || (!data && text.trim() && text.length < 300 ? text.trim() : `HTTP ${r.status}`), data?.kind || (r.status === 404 ? 'not_found' : 'failed'), r.status);
   if (data?.jobId && method==='POST') window.dispatchEvent(new Event('study-job'));
   return data as T;
 }
@@ -84,3 +89,6 @@ export async function startAndFollow<T = any>(start: Promise<{ jobId: string }>,
 }
 
 export const enc = encodeURIComponent;
+
+/** Ask the server to stop a running task. Its follower then rejects with kind 'cancelled'. */
+export const cancelJob = (jobId: string) => req<{ ok: true }>('POST', `/api/jobs/${encodeURIComponent(jobId)}/cancel`, {});

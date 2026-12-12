@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, CalendarDays, ChevronRight, ClipboardCheck, Save, Undo2 } from 'lucide-react';
 import { api, enc, startAndFollow } from '../lib/api';
-import { ErrorBox } from '../components/Common';
+import { Empty, ErrorBox } from '../components/Common';
+import { CourseSnapshot } from '../components/CourseSnapshot';
+import { CourseBundle } from '../lib/types';
 import { practiceLink } from '../lib/practiceLink';
 
 type Settings = { exam: string; target: number; chapters: string[]; weekly: number[] };
@@ -42,6 +44,30 @@ function Planner({ plan, save, cancel, busy }: { plan: Plan; save: (settings: Se
   </form>;
 }
 
+/** Exam readiness and the topic breakdown, shown on the Progress page. */
+export function ExamReadiness({ id }: { id: string }) {
+  const nav = useNavigate();
+  const [plan, setPlan] = useState<Plan>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const base = `/api/courses/${id}/plan`;
+  useEffect(() => {
+    let live = true;
+    const { date, offset } = localDate();
+    api.get<Plan>(`${base}?date=${date}&offset=${offset}`).then(p => { if (live) setPlan(p); }).catch(e => { if (live) setError(e); });
+    return () => { live = false; };
+  }, [base]);
+  const diagnostic = async () => {
+    setError(null); setBusy(true);
+    try {
+      const result = await startAndFollow<{id: string}>(api.post(`${base}/diagnostic`));
+      nav(`/c/${id}/session/${result.id}`);
+    } catch (e: any) { setError(e); } finally { setBusy(false); }
+  };
+  if (!plan) return error ? <ErrorBox error={error} /> : <div className='skeleton' style={{height:120}} />;
+  return <><ErrorBox error={error} /><Insights plan={plan} id={id} diagnostic={diagnostic} busy={busy} /></>;
+}
+
 function Insights({ plan, id, diagnostic, busy }: { plan: Plan; id: string; diagnostic: () => void; busy: boolean }) {
   const r = plan.readiness;
   const [order, setOrder] = useState('paper');
@@ -51,30 +77,28 @@ function Insights({ plan, id, diagnostic, busy }: { plan: Plan; id: string; diag
     <div className='row'><h2>Exam readiness</h2><span className='spacer' />
       {!!plan.available && <button className='btn' disabled={busy} onClick={diagnostic}><ClipboardCheck size={17} />Start diagnostic</button>}
     </div>
-    {r ? <><p><strong>{r.low === r.high ? `${r.low}%` : `${r.low} to ${r.high}%`}</strong> across {r.tested}/{plan.topics.length} tested topics · {r.samples} independent first-attempt parts</p>
-      <p className='muted small'>Equal topic weights, with untested topics scored at 0% and 100% for the two bounds. This is a coverage estimate, not a forecast.</p></>
+    {r ? <><p><strong>{r.low === r.high ? `${r.low}%` : `${r.low} to ${r.high}%`}</strong> across {r.tested} of {plan.topics.length} practised topics · {r.samples} independent first-attempt parts</p>
+      <p className='muted small'>Equal topic weights, with topics not yet practised scored at 0% and 100% for the two bounds. This is a coverage estimate, not a forecast.</p></>
       : <p className='muted'>No independent first-attempt marks yet.</p>}
     <div className='row'><strong>Topic breakdown</strong><span className='spacer' /><select aria-label='Sort topics' value={order} onChange={e => setOrder(e.target.value)}>
-      <option value='paper'>Most past marks</option><option value='weak'>Untested and weakest</option><option value='time'>Most time spent</option>
+      <option value='paper'>Most past marks</option><option value='weak'>Not practised and weakest</option><option value='time'>Most time spent</option>
     </select></div>
     <div className='plan-table'><table><thead><tr><th>Topic</th><th>Papers</th><th>Past marks</th><th>Independent</th><th>All marks</th><th>Time</th></tr></thead>
       <tbody>{topics.map(t => <tr key={t.id}>
         <td><Link to={`/c/${id}/learn/${enc(t.id)}`}>{t.title}</Link><div className='muted small'>{t.chapter} · <Link to={practiceLink(id,[t.id],t.chapterId)} aria-label={`Practise ${t.title}`}>Practise</Link></div></td>
         <td>{plan.papers ? `${t.papers}/${plan.papers}` : '-'}</td><td>{+t.paperMarks.toFixed(1)}</td>
-        <td>{t.possible ? `${t.independent}/${t.possible}` : 'Untested'}</td><td>{t.max ? `${t.earned}/${t.max}` : '-'}</td><td>{duration(t.seconds)}</td>
+        <td>{t.possible ? `${t.independent}/${t.possible}` : 'Not practised'}</td><td>{t.max ? `${t.earned}/${t.max}` : '-'}</td><td>{duration(t.seconds)}</td>
       </tr>)}</tbody></table></div>
     <p className='muted small'>Shared paper marks are split between topics. Time includes submitted practice sessions with topic tags. Past papers describe previous exams only.</p>
   </section>;
 }
 
 function CoursePlan({ id }: { id: string }) {
-  const nav = useNavigate();
   const [clock, setClock] = useState(localDate);
   const [plan, setPlan] = useState<Plan>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [edit, setEdit] = useState(false);
-  const [tab, setTab] = useState('day');
   const base = `/api/courses/${id}/plan`;
   const url = `${base}?date=${clock.date}&offset=${clock.offset}`;
   const today = plan?.days[0];
@@ -99,13 +123,6 @@ function CoursePlan({ id }: { id: string }) {
     try { apply(await api.patch<Plan>(url, patch)); setEdit(false); }
     catch (e: any) { setPlan(plan); setError(e); } finally { setBusy(false); }
   };
-  const diagnostic = async () => {
-    setError(null); setBusy(true);
-    try {
-      const result = await startAndFollow<{id: string}>(api.post(`${base}/diagnostic`));
-      nav(`/c/${id}/session/${result.id}`);
-    } catch (e: any) { setError(e); } finally { setBusy(false); }
-  };
   if (!plan) return error ? <ErrorBox error={error} /> : <div className='skeleton' style={{height:120}} />;
   if (!plan.chapters.length) return <p><Link to={`/c/${id}/upload`}>Analyse course materials</Link> to create a study plan.</p>;
   const topic = new Map(plan.topics.map(t => [t.id,t]));
@@ -118,14 +135,14 @@ function CoursePlan({ id }: { id: string }) {
   const spent = today?.tasks.reduce((n,t) => n + (t.done ? t.minutes : 0),0) || 0;
   return <>
     <div className='row plan-head'>
-      <div className='view-switch' role='group' aria-label='Plan view'>{[['day','Study plan'],['exam','Exam insights']].map(([value,label]) => <button key={value} aria-pressed={tab === value && !edit} onClick={() => { setTab(value); setEdit(false); }}>{label}</button>)}</div>
+      <h2>Study plan</h2>
       <span className='spacer' /><button className='linkbtn row' onClick={() => setEdit(!edit)}><CalendarDays size={17} />{edit ? 'Close planner' : 'Edit plan'}</button>
     </div>
     <ErrorBox error={error} />
-    {edit ? <Planner plan={plan} save={settings => change({settings})} cancel={() => setEdit(false)} busy={busy} /> : tab === 'exam' ? <Insights plan={plan} id={id} diagnostic={diagnostic} busy={busy} /> : <>
-      {plan.resume && <Link className='plan-resume row' to={`/c/${id}/session/${plan.resume.id}`}>Resume: {plan.resume.title}<ArrowRight size={16} /></Link>}
+    {edit ? <Planner plan={plan} save={settings => change({settings})} cancel={() => setEdit(false)} busy={busy} /> : <>
+      {plan.resume && <Link className='plan-resume row' to={`/c/${id}/session/${plan.resume.id}`}>Unfinished practice set: {plan.resume.title}<ArrowRight size={16} /></Link>}
       <div className='row plan-budget'>
-        <div><h2>{pretty(clock.date)}</h2><span className='muted small'>{exam ? `Exam ${pretty(exam)} · ` : ''}Target {plan.settings.target}%</span></div>
+        <div><h3>{pretty(clock.date)}</h3><span className='muted small'>{exam ? `Exam ${pretty(exam)} · ` : ''}Target {plan.settings.target}%</span></div>
         <span className='spacer' />
         {today && <form className='row' onSubmit={e => { e.preventDefault(); void change({minutes:+budget}); }}>
           <label className='row'>Today<input type='number' aria-label='Available minutes today' value={budget} min={0} max={720} required onChange={e => setBudget(e.target.value)} />min</label>
@@ -145,7 +162,7 @@ function CoursePlan({ id }: { id: string }) {
         })}
         {!today.tasks.length && <p className='muted'>{today.budget ? 'No more topics scheduled today.' : 'Day off'}</p>}
       </>}
-      {plan.days.length > 1 && <section className='plan-next'><h2>Coming up</h2>
+      {plan.days.length > 1 && <section className='plan-next'><h3>Coming up</h3>
         {plan.days.slice(1).map(d => <details key={d.date}><summary><ChevronRight size={15} /><strong>{pretty(d.date)}</strong><span className='spacer' /><span className='muted small'>{d.budget ? `${d.tasks.length} topics · ${d.budget} min available` : 'Day off'}</span></summary>
           {d.tasks.map(t => <div className='row' key={t.id}>{t.kind}: {topic.get(t.id)?.title}<span className='spacer' />{t.minutes} min</div>)}
         </details>)}
@@ -155,9 +172,27 @@ function CoursePlan({ id }: { id: string }) {
 }
 
 export function Today() {
-  const { id } = useParams();
+  const { id = '' } = useParams();
+  const [b, setB] = useState<CourseBundle | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const load = () => { setError(null); api.get<CourseBundle>(`/api/courses/${id}`).then(setB).catch(setError); };
+  useEffect(load, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    window.addEventListener('materials-changed', load);
+    return () => window.removeEventListener('materials-changed', load);
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (error) return <div className='page narrow'><ErrorBox error={error} onRetry={load} /></div>;
+  if (!b) return <div className='page narrow'><div className='skeleton' style={{height:300}} /></div>;
+  if (!b.topics) return <div className='page narrow'>
+    <div className='page-head'><h1>{b.course.name}</h1></div>
+    <Empty title={b.course.analysis.status === 'running' ? 'Analysing your materials…' : 'Add your materials to begin'} icon='upload'>
+      <p className='muted'>{b.course.analysis.status === 'error' ? `The last analysis did not finish: ${b.course.analysis.error}` : 'Upload lecture notes, exercises and past papers, then select Analyse course. Your study plan appears here afterwards.'}</p>
+      <Link className='btn primary' to={`/c/${id}/upload`}>Go to materials</Link>
+    </Empty>
+  </div>;
   return <div className='page narrow today'>
     <div className='page-head'><h1>Today</h1></div>
-    {id && <CoursePlan id={id} />}
+    <CourseSnapshot bundle={b} />
+    <CoursePlan id={id} />
   </div>;
 }

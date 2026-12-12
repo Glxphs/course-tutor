@@ -55,7 +55,7 @@ test('hint follow-ups quote just the selected part and survive chat recovery and
   const second=await makeHint(1,'Use the coefficient.');
   const calls=[];
   const invoke=async opts=>{calls.push(opts);return {text:'A reply',sessionId:'tutor-session'};};
-  const ask=(course,at)=>startChat(course,'L:t','Why?',invoke,undefined,at);
+  const ask=(course,at)=>startChat(course,'L:t','Why?',invoke,'claude',at);
   assert.throws(()=>ask(other,second.at),/unavailable/);
   assert.throws(()=>ask(id,'unknown'),/unavailable/);
   const jobId=ask(id,second.at);
@@ -68,13 +68,17 @@ test('hint follow-ups quote just the selected part and survive chat recovery and
   assert.match(calls[0].prompt,/Use the coefficient/);
   assert.doesNotMatch(calls[0].prompt,/Unrelated cue|Private/);
   assert.equal(getState(id,'L:t').chat[0].hintAt,second.at);
-  await chat(id,'L:t','Explain this one.',null,invoke,undefined,first.at);
+  await chat(id,'L:t','Explain this one.',null,invoke,'claude',first.at);
   assert.equal(calls[1].resume,'tutor-session');
   assert.match(calls[1].prompt,/Unrelated cue/);
   assert.doesNotMatch(calls[1].prompt,/Use the coefficient|Private/);
-  await chat(id,'L:t','Compare those.',null,invoke,resolveTask('chat').provider==='codex'?'claude':'codex');
+  await chat(id,'L:t','Compare those.',null,invoke,'api');
   assert.match(calls[2].prompt,/Use the coefficient/);
   assert.doesNotMatch(calls[2].prompt,/Private/);
+  await chat(id,'L:t','More detail?',null,invoke,'api');
+  assert.equal(calls[3].resume,undefined);
+  assert.match(calls[3].prompt,/Compare those\./);
+  assert.match(calls[3].prompt,/A reply/);
 });
 
 test('a one-time chat retry transfers only completed turns and leaves defaults unchanged',async t=>{
@@ -90,7 +94,7 @@ test('a one-time chat retry transfers only completed turns and leaves defaults u
   assert.throws(()=>startChat(id,'L:t','Test',invoke,'other'),/Unknown provider/);
   await chat(id,'L:t','Where to begin?',null,invoke);
   await assert.rejects(chat(id,'L:t','Can you clarify?',null,invoke),/Usage limit/);
-  assert.equal(calls[1].resume,'session-1');
+  assert.equal(calls[1].resume,configured==='api' ? undefined : 'session-1');
   assert.equal(getState(id,'L:t').chat.length,2);
   await chat(id,'L:t','Can you clarify?',null,invoke,alternate);
   assert.equal(calls[2].providerOnce,alternate);
@@ -104,8 +108,14 @@ test('a one-time chat retry transfers only completed turns and leaves defaults u
   assert.equal(calls[3].resume,undefined);
   assert.match(calls[3].prompt,/Response 3/);
   await chat(id,'L:t','Thanks',null,invoke);
-  assert.equal(calls[4].resume,'session-4');
-  assert.equal(calls[4].prompt,'Thanks');
+  if (configured==='api') {
+    assert.equal(calls[4].resume,undefined);
+    assert.match(calls[4].prompt,/Response 4/);
+    assert.match(calls[4].prompt,/Thanks$/);
+  } else {
+    assert.equal(calls[4].resume,'session-4');
+    assert.equal(calls[4].prompt,'Thanks');
+  }
   assert.equal(getState(id,'L:t').chat.length,8);
 });
 

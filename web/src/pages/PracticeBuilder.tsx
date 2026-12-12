@@ -128,6 +128,7 @@ export function PracticeBuilder({ bundle, papers, visible, requested, chapter }:
     {!busy && pending.length>0 && <div>
       {pending.some(p=>!p.stale) && <label>Resume with <select value={provider} onChange={e=>setProvider(e.target.value)}>
         <option value=''>Configured provider</option><option value='codex'>Codex</option><option value='claude'>Claude Code</option><option value='antigravity'>Antigravity</option>
+        <option value='api'>Direct API</option>
       </select></label>}
       {pending.map(p=><div className='row resume-practice' key={p.id}>
         <span>{p.ready} of {p.count} prepared · {new Date(p.created).toLocaleString()}</span>

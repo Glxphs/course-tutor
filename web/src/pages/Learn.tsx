@@ -78,13 +78,14 @@ function TopicLesson({id,subId}:{id:string;subId:string}) {
 
   const heading = (
     <div className="lesson-head">
-      <div className="crumbs"><Link to={`/c/${id}`}>{b?.course.name || 'Course'}</Link> / {chapter?.title}</div>
-      {chapter && (
-        <nav className="steps" aria-label="Topics in this chapter">
-          {chapter.subtopics.map((s, i) => (
-            <Link key={s.id} to={`/c/${id}/learn/${s.id}`} className={`step ${s.id === subId ? 'on' : ''} ${b?.progress.subtopics[s.id]?.learned ? 'done' : ''}`} title={s.title} aria-label={`${i + 1}. ${s.title}`}>{i + 1}</Link>
-          ))}
-        </nav>
+      <div className="crumbs"><Link to={`/c/${id}/learn`}>{b?.course.name || 'Course'}</Link> / {chapter?.title}</div>
+      {chapter && chapter.subtopics.length > 1 && (
+        <label className="topic-switch">
+          <span>Topic {idx + 1} of {chapter.subtopics.length}</span>
+          <select aria-label="Topic in this chapter" value={subId} onChange={e => nav(`/c/${id}/learn/${e.target.value}`)}>
+            {chapter.subtopics.map((s, i) => <option key={s.id} value={s.id}>{i + 1}. {s.title}{b?.progress.subtopics[s.id]?.learned ? ' ✓' : ''}</option>)}
+          </select>
+        </label>
       )}
       <h1>{lesson?.title || sub?.title || 'Loading…'}</h1>
       {sub && sub.objectives.length > 0 && <details className="objectives-toggle"><summary>Learning objectives</summary><ul className="objectives">{sub.objectives.map((o) => <li key={o}>{o}</li>)}</ul></details>}
@@ -118,7 +119,7 @@ function TopicLesson({id,subId}:{id:string;subId:string}) {
             <div className="row">
               <Link className="btn" to={`/c/${id}/practice?chapter=${chapter?.id}`}>Practise this chapter</Link>
               {nc && <button className="btn primary" onClick={() => nav(`/c/${id}/learn/${nc.subtopics[0].id}`)}>Next chapter: {nc.title} <Icon name="chevronRight" size={16} /></button>}
-              <Link className="btn" to={`/c/${id}`}>Back to course</Link>
+              <Link className="btn" to={`/c/${id}/learn`}>All chapters</Link>
             </div>
           </>
         )}

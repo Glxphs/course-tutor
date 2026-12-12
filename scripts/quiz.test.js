@@ -47,6 +47,7 @@ test('whole lesson prepares all checks and the lesson quiz once, with no reader 
   };
   const jobs=prepareLessonQuizzes(id,sid,invoke);
   assert.equal(jobs.length,2);
+  assert.ok(jobs.every(job=>job.automatic===true),'quizzes made when a lesson opens are marked automatic');
   assert.deepEqual(prepareLessonQuizzes(id,sid,invoke).map(j=>j.id),jobs.map(j=>j.id));
   await new Promise(resolve=>setImmediate(resolve));
   for(const job of jobs) assert.equal(job.status,'done',job.error?.message);
@@ -107,6 +108,7 @@ test('section checks recover saved batches, keep keys private and isolate retrie
   const ensure={action:'ensure',key};
   const started=await post(ensure);
   assert.ok(started.jobId);
+  assert.equal(job.automatic,false,'a check the student asked for is not automatic');
   assert.deepEqual(await post(ensure),started);
   assert.equal((await get()).jobId,started.jobId);
   assert.equal((await get('')).jobId,undefined);
