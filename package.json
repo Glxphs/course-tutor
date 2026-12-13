@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Study course materials and practise past papers with Claude Code, Codex or Antigravity.",
+  "license": "MIT",
   "scripts": {
     "build": "vite build",
     "dev:web": "vite",

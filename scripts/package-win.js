@@ -14,7 +14,7 @@ if (!fs.existsSync(path.join(root, 'web', 'dist', 'index.html'))) throw new Erro
 fs.rmSync(app, { recursive: true, force: true });
 fs.mkdirSync(app, { recursive: true });
 const copy = (from, to = from) => fs.cpSync(path.join(root, from), path.join(app, to), { recursive: true });
-for (const item of ['server', 'web/dist', 'package.json', 'package-lock.json', 'README.md']) copy(item);
+for (const item of ['server', 'web/dist', 'package.json', 'package-lock.json', 'README.md', 'LICENSE']) copy(item);
 // The server shares these plain-JS modules with the interface.
 for (const name of fs.readdirSync(path.join(root, 'web', 'src', 'lib')).filter(n => n.endsWith('.js'))) copy(`web/src/lib/${name}`);
 copy('installer/Course Tutor.cmd', 'Course Tutor.cmd');

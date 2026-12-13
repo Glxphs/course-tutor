@@ -119,3 +119,7 @@ To publish a release, bump the version in `package.json`, commit, then push a ma
 - `installer/`: the installer script, launcher, icon (`make-icon.js` redraws it) and release notes.
   - `codex.test.js`: run `node --test scripts/codex.test.js` to check Codex routing, structured responses and chat without a live account.
   - `import_files.py`: bulk import.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

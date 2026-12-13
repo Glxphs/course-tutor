@@ -20,6 +20,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist-installer
 OutputBaseFilename=CourseTutor-Setup-{#AppVersion}
 SetupIconFile=app.ico
+LicenseFile=..\LICENSE
 UninstallDisplayIcon={app}\app.ico
 UninstallDisplayName=Course Tutor
 Compression=lzma2/max
